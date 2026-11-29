@@ -31,7 +31,7 @@
 ## 结构与工具检查
 
 - `python scripts/validate.py`：检查三个包的名称、YAML、UI 调用、独立分发文件、Markdown 围栏、CommonMark 链接目标、机器路径与显式规则/经验索引锚点（目录链接先解析到入口文档再核对锚点），拒绝文档内重复显式锚点，并拒绝包内没有被任何 Markdown 链接到达的文件（`LICENSE`、`NOTICE`、`agents/openai.yaml` 为校验器要求的分发文件，豁免）。使用 Markdown 解析器覆盖带标题和引用式链接；不校验通用标题锚点。无网络、无产品执行。
-- `python -m unittest discover -s tests -v`：真实临时目录验证合法包、缺引用、逃逸包目录、目录/名称错配、未关闭围栏、代码示例不应被当链接、缺许可证、重复显式锚点、错误规则锚点、带标题/引用式链接、机器路径、许可证漂移、错误 UI 元数据、缺入口、独立 zip 分发、未引用文件、传递引用、分发元数据豁免、目录链接无入口、目录链接锚点、路径大小写不符、仅正文提及的文件、不可解码 Markdown、不可解码入口、`..` 规整、大写 Markdown 后缀、反斜杠分隔符、不可解码许可证、悬空软链与不存在的根目录，共 36 项。每个新增校验先以失败夹具观察失败，再修正通过。
+- `python -m unittest discover -s tests -v`：真实临时目录验证合法包、缺引用、逃逸包目录、目录/名称错配、未关闭围栏、代码示例不应被当链接、缺许可证、重复显式锚点、错误规则锚点、带标题/引用式链接、机器路径、许可证漂移、错误 UI 元数据、缺入口、独立 zip 分发、未引用文件、传递引用、分发元数据豁免、目录链接无入口、目录链接锚点、路径大小写不符、仅正文提及的文件、不可解码 Markdown、不可解码入口、`..` 规整、大写 Markdown 后缀、反斜杠分隔符、不可解码许可证、悬空软链与不存在的根目录。用例清单见 `tests/`。每个新增校验先以失败夹具观察失败，再修正通过。
 - `python -m pip check`、`python -m ruff check scripts tests`、`python -m ruff format --check scripts tests`：依赖一致性、静态错误和 Python 格式门禁。
 - `python -m scripts.package --output-dir dist`：先校验源包，再为每个技能生成 zip、解压复验文件内容、独立校验、生成 `SHA256SUMS`；CI 在 Linux/Windows × Python 3.11/3.14 四个组合上传分发物，保留七天。禁止符号链接、路径逃逸和校验前生成部分产物。
 - skill-creator 自带 `quick_validate.py`：额外检查三份入口格式；它不验证行为。
@@ -57,7 +57,7 @@
 - **解码失败不中断校验**。无法按 UTF-8 解码的 `.md` 记为一条错误，可达性遍历跳过该文件；入口 `SKILL.md` 无法解码时跳过该包的可达性检查，不把整包文件误报成孤儿。`LICENSE`（含仓库根的那份）无法解码同样只报一条错误并指向真正读失败的文件。
 - 仍不跟进 HTML `<a href>`（当前仓内 0 处）与纯文本提及的文件名，这两种只能人工核对。
 
-本地结果：`scripts/validate.py` 三个包 PASS（pr-review 44 个文件、py2rust 19、task-issue 17，均无孤儿）；`unittest` 36 项通过（1 项软链用例在无权限环境跳过）；`ruff check` 与 `ruff format --check` 通过。远端 CI 结果以推送后的 run 为准。
+本地结果：`scripts/validate.py` 三个包 PASS（pr-review 44 个文件、py2rust 19、task-issue 17，均无孤儿）；`unittest` 全部通过（1 项软链用例在无权限环境跳过）；`ruff check` 与 `ruff format --check` 通过。远端 CI 结果以推送后的 run 为准。
 
 ## 尚未覆盖
 
@@ -65,4 +65,4 @@
 
 ## 提交前独立审阅
 
-另一独立上下文只读检查了包路由、自包含性、根双语文档、许可证归属、校验脚本与 CI，未发现阻止本地提交的问题。它独立核对了 14 份实际来源与基线摘要、三个包的许可证副本，并提示校验器不支持带标题/引用式链接；该边界已由 CommonMark 解析器和当前文档更新。此前 `56fb3ee3` 阶段的复跑只有 9 项；当前 `e9abc30d` 增加的 8 项由 CI 在 Linux/Windows × Python 3.11/3.14 四个组合上执行，当前测试总数为 17 项。
+另一独立上下文只读检查了包路由、自包含性、根双语文档、许可证归属、校验脚本与 CI，未发现阻止本地提交的问题。它独立核对了 `docs/source-manifest.json` 记录的 3 份来源的工作区摘要，以及三个包的许可证副本，并提示校验器不支持带标题/引用式链接；该边界已由 CommonMark 解析器和当前文档更新。此前 `56fb3ee3` 阶段的复跑只有 9 项；当前 `e9abc30d` 增加的 8 项由 CI 在 Linux/Windows × Python 3.11/3.14 四个组合上执行。
