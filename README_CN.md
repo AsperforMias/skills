@@ -63,7 +63,7 @@ cp -R "./$skill_name" "$skill_root/$skill_name"
 
 每个技能包含 `SKILL.md`、`agents/openai.yaml` 和参考资料；Task Issue 模板放在 `assets/`。仓库另含 `scripts/validate.py`、校验器回归测试、`.github/` 协作模板与 CI，以及 `docs/` 转换依据。
 
-详见[架构](docs/architecture.md)、[来源](docs/provenance.md)、[导入清单](docs/source-manifest.json)及[行为验证](docs/validation.md)。本仓库是这些技能包的维护源，运行时不访问原工作台，也不自动同步上游。导入摘要区分工作区修订与已提交基线，导入日期不代替历史验证日期。社区文档中英文对照，技能正文与参考资料当前以中文提供。
+详见[架构](docs/architecture.md)、[来源](docs/provenance.md)、[导入清单](docs/source-manifest.json)及[行为验证](docs/validation.md)。本仓库是这些技能包的维护源，运行时不加载上游资料，也不自动同步上游。导入清单记录每份来源的工作区字节摘要，以及是否与导入输入不同，导入日期不代替历史验证日期。社区文档中英文对照，技能正文与参考资料当前以中文提供。
 
 ## 校验
 
