@@ -252,9 +252,9 @@ def validate(root):
                     raise ValueError("frontmatter must be a mapping")
                 allowed = {"name", "description", "license", "allowed-tools", "metadata"}
                 if meta.keys() - allowed:
-                    # YAML turns `1: stray` into an int key, so report the on-disk spelling
-                    # rather than sorting mixed types (which raises TypeError) or joining
-                    # non-strings (which raises TypeError too).
+                    # `str()` renders the parsed value, not the on-disk spelling: `true:` is
+                    # reported as `True` and `null:` as `None`. Mixed key types still sort and
+                    # join, which sorting or joining the raw keys would not be.
                     raise ValueError(
                         "unsupported frontmatter fields: "
                         + ", ".join(sorted(map(str, meta.keys() - allowed)))
