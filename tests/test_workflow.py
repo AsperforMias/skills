@@ -145,6 +145,24 @@ class WorkflowWhitespaceTests(unittest.TestCase):
                 self.assertIn("a.txt", result.stdout)
 
 
+class ReproducibilityJobTests(unittest.TestCase):
+    def test_summary_job_compares_every_matrix_leg(self):
+        # Fixed metadata only pays off if CI proves it: one job must collect the four legs'
+        # SHA256SUMS and diff them, which needs `actions: read` to list the run's artifacts.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual("read", workflow["permissions"]["actions"])
+        job = workflow["jobs"]["identical"]
+        self.assertEqual("validate", job["needs"])
+        steps = job["steps"]
+        download = next(
+            s for s in steps if str(s.get("uses", "")).startswith("actions/download-artifact@")
+        )
+        self.assertEqual("skills-*", download["with"]["pattern"])
+        self.assertTrue(
+            any("SHA256SUMS" in s.get("run", "") and "diff" in s.get("run", "") for s in steps)
+        )
+
+
 class PushStepDefinitionTests(unittest.TestCase):
     """Read the workflow itself, so a regression cannot hide behind a copied shell script."""
 

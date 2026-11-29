@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  actions: read
 jobs:
   validate:
     timeout-minutes: 15
@@ -58,3 +59,30 @@ jobs:
           path: dist
           if-no-files-found: error
           retention-days: 7
+  identical:
+    name: Archives are byte-identical across the matrix
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: skills-*
+          path: artifacts
+      - name: Compare SHA256SUMS of every matrix leg
+        shell: bash
+        run: |
+          legs=(artifacts/*/)
+          if [ "${#legs[@]}" -ne 4 ]; then
+            echo "::error::expected 4 matrix legs, found ${#legs[@]}"
+            exit 1
+          fi
+          status=0
+          for leg in "${legs[@]}"; do
+            echo "== $leg"
+            cat "$leg/SHA256SUMS"
+            if ! diff -u "${legs[0]}/SHA256SUMS" "$leg/SHA256SUMS"; then
+              echo "::error file=$leg/SHA256SUMS::$leg differs from ${legs[0]}"
+              status=1
+            fi
+          done
+          exit "$status"

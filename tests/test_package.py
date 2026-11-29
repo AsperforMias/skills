@@ -88,6 +88,37 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual("example-skill.zip", name)
         self.assertEqual(hashlib.sha256(archive_one.read_bytes()).hexdigest(), recorded)
 
+    def test_archive_members_follow_posix_path_order(self):
+        # Member order must be the case-sensitive POSIX path order. Comparing Path objects
+        # is case-insensitive on Windows, where `agents/openai.yaml` then precedes `LICENSE`
+        # and the same tree produces a different archive than on Linux.
+        (self.skill / "agents").mkdir()
+        (self.skill / "agents/openai.yaml").write_text(
+            "interface:\n"
+            '  default_prompt: "$example-skill review this package"\n'
+            '  short_description: "Validate one example skill package."\n',
+            encoding="utf-8",
+        )
+        output = self.make_output("dist")
+        archives = build_packages(self.root, output)
+        with zipfile.ZipFile(archives[0]) as archive:
+            names = archive.namelist()
+        self.assertEqual(sorted(names), names)
+        self.assertLess(
+            names.index("example-skill/LICENSE"), names.index("example-skill/agents/openai.yaml")
+        )
+        self.assertEqual("example-skill/LICENSE", names[0])
+
+    def test_archive_members_are_stored(self):
+        # Deflate bytes differ between zlib and zlib-ng (the official Windows Python 3.14),
+        # so stored members are the only way to get identical archives on every runner.
+        output = self.make_output("dist")
+        archives = build_packages(self.root, output)
+        with zipfile.ZipFile(archives[0]) as archive:
+            for info in archive.infolist():
+                with self.subTest(name=info.filename):
+                    self.assertEqual(zipfile.ZIP_STORED, info.compress_type)
+
     def test_archive_entries_carry_fixed_unix_metadata(self):
         output = self.make_output("dist")
         archives = build_packages(self.root, output)
