@@ -2,6 +2,7 @@
 """Exercise the actual package builder and the zip files consumed by users."""
 
 import hashlib
+import os
 import tempfile
 import unittest
 import zipfile
@@ -67,10 +68,17 @@ class DistributionTests(unittest.TestCase):
         build_packages(self.root, output)
         self.assertNotIn(b"\r", (output / "SHA256SUMS").read_bytes())
 
-    def test_archive_bytes_do_not_depend_on_the_build_machine(self):
+    def test_archive_bytes_ignore_source_timestamps(self):
+        # Two builds on one machine already agree when the mtimes never move, so the rebuild
+        # must be separated by a source timestamp change: only fixed archive metadata keeps
+        # the bytes identical then.
         first = self.make_output("first")
         second = self.make_output("second")
         build_packages(self.root, first)
+        for index, path in enumerate(sorted(self.root.rglob("*"))):
+            if path.is_file():
+                # A 2001 timestamp: distinct per file and still inside the range ZIP can store.
+                os.utime(path, (1_000_000_000 + index, 1_000_000_000 + index))
         build_packages(self.root, second)
         archive_one = first / "example-skill.zip"
         archive_two = second / "example-skill.zip"
