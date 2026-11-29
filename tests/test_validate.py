@@ -11,23 +11,26 @@ from scripts.validate import validate
 
 
 class PackageValidationTests(unittest.TestCase):
+    # Kept out of individual bodies so rewriting SKILL.md cannot orphan references/details.md.
+    REFERENCE = "Read [details](references/details.md).\n"
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.skill = self.root / "sample-skill"
         self.skill.mkdir()
-        self.write_skill("Read [details](references/details.md).\n")
+        self.write_skill()
         (self.skill / "references").mkdir()
         (self.skill / "references/details.md").write_text("# Details\n", encoding="utf-8")
         (self.skill / "LICENSE").write_text("Apache License\nVersion 2.0\n", encoding="utf-8")
         (self.root / "LICENSE").write_bytes((self.skill / "LICENSE").read_bytes())
         (self.skill / "NOTICE").write_text("Sample contributors\n", encoding="utf-8")
 
-    def write_skill(self, body):
+    def write_skill(self, body="", reference=REFERENCE):
         (self.skill / "SKILL.md").write_text(
             "---\nname: sample-skill\ndescription: Use when testing a package.\n"
-            "license: Apache-2.0\n---\n\n# Sample\n\n" + body,
+            "license: Apache-2.0\n---\n\n# Sample\n\n" + reference + body,
             encoding="utf-8",
         )
 
@@ -57,9 +60,12 @@ class PackageValidationTests(unittest.TestCase):
 
     def test_example_links_in_code_are_not_resolved(self):
         self.write_skill(
-            '```markdown\n[output](future-report.md)\n```\nCall `attributes["execute"](revision)` or show `[example](future.md)`.\n'
+            "```markdown\n[output](future-report.md)\n```\n"
+            'Call `attributes["execute"](revision)` or show `[example](future.md)`.\n'
         )
-        self.assertEqual([], validate(self.root))
+        errors = validate(self.root)
+        # Only future-report.md and future.md would show up here if fenced or inline code were read.
+        self.assertEqual([], [error for error in errors if "future" in error])
 
     def test_standalone_package_needs_license(self):
         (self.skill / "LICENSE").unlink()
@@ -117,6 +123,135 @@ class PackageValidationTests(unittest.TestCase):
             with self.subTest(config=config):
                 ui.write_text(yaml.safe_dump(config), encoding="utf-8")
                 self.assertTrue(validate(self.root))
+
+    def test_unreferenced_file_is_reported(self):
+        (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
+        self.assertTrue(
+            any("unreferenced" in error and "unused.md" in error for error in validate(self.root))
+        )
+
+    def test_transitive_reference_is_not_unreferenced(self):
+        (self.skill / "references/deep.md").write_text("# Deep\n", encoding="utf-8")
+        (self.skill / "references/details.md").write_text(
+            'Read [deep](deep.md "detail").\n', encoding="utf-8"
+        )
+        self.assertEqual([], validate(self.root))
+
+    def test_distribution_metadata_needs_no_inbound_link(self):
+        ui = self.skill / "agents/openai.yaml"
+        ui.parent.mkdir()
+        ui.write_text(
+            yaml.safe_dump(
+                {
+                    "interface": {
+                        "default_prompt": "$sample-skill review this package",
+                        "short_description": "Validate one sample skill package.",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual([], validate(self.root))
+
+    def test_files_mentioned_only_in_prose_need_a_link(self):
+        (self.skill / "scripts").mkdir()
+        (self.skill / "scripts/run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        self.write_skill("Run `scripts/run.sh` or `./scripts/run.sh` to build.\n")
+        self.assertTrue(
+            any("run.sh" in error and "unreferenced" in error for error in validate(self.root))
+        )
+
+    def test_link_case_must_match_disk_name(self):
+        (self.skill / "references/details.md").unlink()
+        (self.skill / "references/Guide.md").write_text("# Guide\n", encoding="utf-8")
+        self.write_skill("Read [guide](references/guide.md).\n", reference="")
+        errors = validate(self.root)
+        # One and the same error on case-sensitive and case-insensitive filesystems.
+        self.assertEqual(1, len(errors))
+        self.assertTrue("on-disk name" in errors[0] and "Guide.md" in errors[0])
+
+    def test_directory_link_without_entry_document_is_reported(self):
+        (self.skill / "references/other.md").write_text("# Other\n", encoding="utf-8")
+        self.write_skill("Read [refs](references/).\n")
+        errors = validate(self.root)
+        self.assertTrue(any("no index.md or SKILL.md" in error for error in errors))
+        # The file inside the directory is still unreachable, but it is not the defect.
+        self.assertTrue(any("other.md" in error for error in errors))
+        self.assertFalse(any("details.md" in error for error in errors))
+
+    def test_directory_link_resolves_to_entry_document(self):
+        (self.skill / "references/index.md").write_text("# Index\n", encoding="utf-8")
+        self.write_skill("Read [refs](references/).\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_directory_link_anchor_is_checked_in_entry_document(self):
+        (self.skill / "references/index.md").write_text(
+            '<a id="r-pc45-02"></a>\n\nRule.\n', encoding="utf-8"
+        )
+        self.write_skill("Read [rule](references/#r-pc45-02).\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_undecodable_markdown_is_reported_without_crashing(self):
+        (self.skill / "references/legacy.md").write_bytes(b"# caf\xe9\n")
+        self.write_skill("Read [legacy](references/legacy.md).\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
+    def test_missing_segment_cancelled_by_dotdot_is_not_reported(self):
+        self.write_skill("Read [details](unused/../references/details.md).\n", reference="")
+        self.assertEqual([], validate(self.root))
+
+    def test_uppercase_markdown_suffix_is_validated_on_every_platform(self):
+        (self.skill / "references/legacy.MD").write_bytes(b"# caf\xe9\n")
+        self.write_skill("Read [legacy](references/legacy.MD).\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
+    def test_backslash_separator_is_rejected_on_every_platform(self):
+        # Windows would resolve this; POSIX would not. One verdict everywhere, or the
+        # same tree passes one CI leg and fails the other.
+        self.write_skill("Read [details](references\\details.md).\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("backslash separator" in errors[0])
+
+    def test_undecodable_license_is_reported_without_crashing(self):
+        (self.skill / "LICENSE").write_bytes(b"Apache License\n\xe9 2.0\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
+    def test_undecodable_root_license_is_reported_without_crashing(self):
+        (self.root / "LICENSE").write_bytes(b"\xe9\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
+    def test_dangling_symlink_is_a_missing_target(self):
+        dangling = self.skill / "references/gone.md"
+        try:
+            dangling.symlink_to(self.skill / "references/absent.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are unavailable here")
+        self.write_skill("Read [gone](references/gone.md).\n", reference="")
+        errors = validate(self.root)
+        self.assertTrue(
+            any("missing link target" in error and "gone.md" in error for error in errors),
+            f"dangling symlink was not reported as missing: {errors}",
+        )
+
+    def test_missing_root_directory_is_reported_without_crashing(self):
+        errors = validate(self.root / "absent")
+        self.assertEqual(1, len(errors))
+        self.assertTrue("not a directory" in errors[0])
+
+    def test_undecodable_entrypoint_skips_reachability(self):
+        (self.skill / "SKILL.md").write_bytes(b"---\nname: sample-skill\n---\n\n# caf\xe9\n")
+        errors = validate(self.root)
+        self.assertTrue(any("codec" in error for error in errors))
+        self.assertFalse(any("unreferenced" in error for error in errors))
 
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()

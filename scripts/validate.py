@@ -5,7 +5,8 @@
 import argparse
 import re
 from collections import Counter
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -14,6 +15,29 @@ from markdown_it import MarkdownIt
 MARKDOWN = MarkdownIt("commonmark")
 # Inspect rejected URI schemes as data too; this parser never renders or fetches links.
 MARKDOWN.validateLink = lambda _url: True
+
+# Files this validator requires for standalone distribution, so they need no inbound link.
+REQUIRED_DISTRIBUTION_FILES = ("LICENSE", "NOTICE")
+# Optional UI metadata that the host reads directly, so it needs no inbound link either.
+OPTIONAL_UI_FILE = "agents/openai.yaml"
+UNREFERENCED_ALLOWED = frozenset({*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE})
+
+# Outcomes of resolving one Markdown destination. Both the link loop and the reachability
+# walk go through resolve_link, so they cannot drift apart.
+REMOTE = "remote"
+NONPORTABLE = "nonportable"
+SEPARATOR = "separator"
+ESCAPES = "escapes"
+MISSING = "missing"
+NO_ENTRY = "no entry document"
+OK = "ok"
+
+
+class Link(NamedTuple):
+    status: str
+    target: Path | None = None
+    # On-disk spelling of the first path component whose case differs from the link.
+    mismatch: str | None = None
 
 
 def markdown_links(text):
@@ -43,10 +67,167 @@ def prose_lines(text):
         raise ValueError("unclosed Markdown fence")
 
 
+def disk_entry(directory, name):
+    """Return (child, on-disk spelling) for name, matching case-insensitively.
+
+    Comparing directory entries instead of calling exists() keeps the verdict identical on
+    case-sensitive and case-insensitive filesystems.
+    """
+    try:
+        children = {child.name: child for child in directory.iterdir()}
+    except OSError:
+        return None, None
+    if name in children:
+        return children[name], None
+    for spelling, child in children.items():
+        if spelling.casefold() == name.casefold():
+            return child, spelling
+    return None, None
+
+
+def normalized_parts(path):
+    """Split a link path, dropping `.` and cancelling `name/..` lexically.
+
+    A component that does not exist still cancels a following `..`, so the walk never
+    fails on a segment the reader never visits.
+    """
+    parts = []
+    for part in PurePosixPath(path).parts:
+        if part in ("", "."):
+            continue
+        if part == ".." and parts and parts[-1] != "..":
+            parts.pop()
+        else:
+            parts.append(part)
+    return parts
+
+
+def disk_path(base, path):
+    """Resolve a link path under base; report the first component spelled with wrong case."""
+    current = base
+    mismatch = None
+    for part in normalized_parts(path):
+        if part == "..":
+            current = current.parent
+            continue
+        child, spelling = disk_entry(current, part)
+        if child is None:
+            return None, mismatch
+        mismatch = mismatch or spelling
+        current = child
+    return current, mismatch
+
+
+def resolve_link(document, destination, boundary):
+    """Classify a Markdown destination, resolving it to an existing file inside boundary."""
+    parsed = urlsplit(destination)
+    path = unquote(parsed.path)
+    if (
+        parsed.scheme == "file"
+        or PureWindowsPath(destination).drive
+        or (not parsed.netloc and path.startswith("/"))
+    ):
+        return Link(NONPORTABLE)
+    if parsed.scheme or parsed.netloc:
+        return Link(REMOTE)
+    if "\\" in path:
+        # A backslash separator resolves on Windows and nowhere else, so the same tree
+        # would pass one platform's CI and fail the other's.
+        return Link(SEPARATOR)
+    if not path:
+        return Link(OK, document)
+    target, mismatch = disk_path(document.parent, path)
+    if target is None:
+        # The directory walk could not follow every component; judge the resolved path
+        # instead of assuming the target is gone.
+        target = (document.parent / path).resolve()
+        if not target.is_relative_to(boundary):
+            return Link(ESCAPES, target)
+        if not target.exists():
+            return Link(MISSING, target)
+        return Link(OK, target)
+    if not target.is_dir() and not target.is_file():
+        # Listed in the directory but leading nowhere: a dangling symlink, a device or a
+        # socket. Missing takes precedence over where the phantom target would resolve to.
+        return Link(MISSING, target)
+    if not target.resolve().is_relative_to(boundary):
+        return Link(ESCAPES, target)
+    if target.is_dir():
+        for name in ("index.md", "SKILL.md"):
+            entry, spelling = disk_entry(target, name)
+            if entry is not None and entry.is_file():
+                return Link(OK, entry, mismatch or spelling)
+        return Link(NO_ENTRY, target, mismatch)
+    return Link(OK, target, mismatch)
+
+
+def is_markdown(path):
+    """Treat a Markdown suffix as Markdown on every platform."""
+    return path.suffix.lower() == ".md"
+
+
+def markdown_documents(root):
+    """Every Markdown document the validator reads, hidden paths excluded."""
+    for path in root.rglob("*"):
+        if not path.is_file() or not is_markdown(path):
+            continue
+        relative = path.relative_to(root)
+        if any(part.startswith(".") and part != ".github" for part in relative.parts):
+            continue
+        yield path
+
+
+def scanned_documents(documents):
+    """Read and parse each document once, keeping the failure that prevented it.
+
+    The link check and the reachability walk share this map, so no document is decoded
+    or parsed twice and both see the same links.
+    """
+    scanned = {}
+    for path in documents:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            scanned[path] = (None, (), exc)
+        else:
+            scanned[path] = (text, tuple(markdown_links(text)), None)
+    return scanned
+
+
+def reachable_files(package, scanned):
+    """Collect files reachable from SKILL.md; None when the entrypoint cannot be decoded."""
+    entrypoint = package / "SKILL.md"
+    reached = set()
+    pending = [entrypoint]
+    while pending:
+        current = pending.pop()
+        if current in reached or not current.is_file():
+            continue
+        reached.add(current)
+        # Files outside this map are not Markdown, so they have nothing to follow.
+        _, links, error = scanned.get(current, (None, (), None))
+        if error is not None:
+            if current == entrypoint:
+                return None
+            # The document loop reports this decoding error for the same file.
+            continue
+        for destination in links:
+            link = resolve_link(current, destination, package)
+            if link.status == OK:
+                pending.append(link.target)
+    return reached
+
+
 def validate(root):
     root = Path(root).resolve()
+    if not root.is_dir():
+        return [f"{root}: not a directory"]
     errors = []
-    entries = sorted(root.glob("*/SKILL.md"))
+    entries = sorted(
+        entry
+        for entry in root.glob("*/SKILL.md")
+        if entry.is_file() and not entry.parent.name.startswith(".")
+    )
     for directory in root.iterdir():
         if directory.is_dir() and not directory.name.startswith("."):
             if not (directory / "SKILL.md").exists() and any(
@@ -55,56 +236,68 @@ def validate(root):
                 errors.append(f"{directory.name}: missing SKILL.md entrypoint")
     if not entries:
         return errors + ["No skill entrypoints found"]
+    documents = sorted(markdown_documents(root))
+    scanned = scanned_documents(documents)
     for entry in entries:
         package = entry.parent
-        try:
-            text = entry.read_text(encoding="utf-8")
-            match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
-            if not match:
-                raise ValueError("missing YAML frontmatter")
-            meta = yaml.safe_load(match.group(1))
-            if not isinstance(meta, dict):
-                raise ValueError("frontmatter must be a mapping")
-            allowed = {"name", "description", "license", "allowed-tools", "metadata"}
-            if meta.keys() - allowed:
-                raise ValueError(
-                    "unsupported frontmatter fields: " + ", ".join(sorted(meta.keys() - allowed))
-                )
-            if meta.get("name") != package.name:
-                raise ValueError("skill name must match its directory")
-            if (
-                not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", package.name)
-                or len(package.name) > 64
-            ):
-                raise ValueError("invalid skill name")
-            description = meta.get("description")
-            if (
-                not isinstance(description, str)
-                or not description.strip()
-                or len(description) > 1024
-            ):
-                raise ValueError("description must be a nonempty string of at most 1024 characters")
-            if "<" in description or ">" in description:
-                raise ValueError("description must not contain angle brackets")
-            if meta.get("license") != "Apache-2.0":
-                raise ValueError("skill license must declare Apache-2.0")
-            if any(
-                re.fullmatch(r"\s*\[TODO:[^\n]*\]\s*", line)
-                for line in prose_lines(text[match.end() :])
-            ):
-                raise ValueError("unfinished skill scaffold")
-        except (ValueError, yaml.YAMLError) as exc:
-            errors.append(f"{entry.relative_to(root)}: {exc}")
-        for filename in ("LICENSE", "NOTICE"):
+        text, _, _ = scanned.get(entry, (None, (), None))
+        # An entrypoint that cannot be decoded is reported once, by the document loop.
+        if text is not None:
+            try:
+                match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
+                if not match:
+                    raise ValueError("missing YAML frontmatter")
+                meta = yaml.safe_load(match.group(1))
+                if not isinstance(meta, dict):
+                    raise ValueError("frontmatter must be a mapping")
+                allowed = {"name", "description", "license", "allowed-tools", "metadata"}
+                if meta.keys() - allowed:
+                    raise ValueError(
+                        "unsupported frontmatter fields: "
+                        + ", ".join(sorted(meta.keys() - allowed))
+                    )
+                if meta.get("name") != package.name:
+                    raise ValueError("skill name must match its directory")
+                if (
+                    not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", package.name)
+                    or len(package.name) > 64
+                ):
+                    raise ValueError("invalid skill name")
+                description = meta.get("description")
+                if (
+                    not isinstance(description, str)
+                    or not description.strip()
+                    or len(description) > 1024
+                ):
+                    raise ValueError(
+                        "description must be a nonempty string of at most 1024 characters"
+                    )
+                if "<" in description or ">" in description:
+                    raise ValueError("description must not contain angle brackets")
+                if meta.get("license") != "Apache-2.0":
+                    raise ValueError("skill license must declare Apache-2.0")
+                if any(
+                    re.fullmatch(r"\s*\[TODO:[^\n]*\]\s*", line)
+                    for line in prose_lines(text[match.end() :])
+                ):
+                    raise ValueError("unfinished skill scaffold")
+            except (ValueError, yaml.YAMLError) as exc:
+                errors.append(f"{entry.relative_to(root).as_posix()}: {exc}")
+        for filename in REQUIRED_DISTRIBUTION_FILES:
             if not (package / filename).is_file():
                 errors.append(f"{package.name}: missing {filename} for standalone distribution")
         license_path = package / "LICENSE"
-        if license_path.is_file() and (root / "LICENSE").is_file():
-            actual = license_path.read_text(encoding="utf-8").strip()
-            expected = (root / "LICENSE").read_text(encoding="utf-8").strip()
-            if actual != expected:
+        repo_license = root / "LICENSE"
+        if license_path.is_file() and repo_license.is_file():
+            texts = {}
+            for path in (repo_license, license_path):
+                try:
+                    texts[path] = path.read_text(encoding="utf-8")
+                except (OSError, ValueError) as exc:
+                    errors.append(f"{path.relative_to(root).as_posix()}: {exc}")
+            if len(texts) == 2 and texts[license_path].strip() != texts[repo_license].strip():
                 errors.append(f"{package.name}: LICENSE differs from repository license")
-        ui = package / "agents/openai.yaml"
+        ui = package / OPTIONAL_UI_FILE
         if ui.exists():
             try:
                 config = yaml.safe_load(ui.read_text(encoding="utf-8"))
@@ -125,17 +318,33 @@ def validate(root):
                     raise ValueError("UI policy must be a mapping")
                 if policy.get("allow_implicit_invocation", True) is not True:
                     raise ValueError("implicit invocation unexpectedly disabled")
-            except (ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
-                errors.append(f"{ui.relative_to(root)}: {exc}")
-    for document in sorted(root.rglob("*.md")):
-        relative = document.relative_to(root)
-        if any(part.startswith(".") and part != ".github" for part in relative.parts):
+            except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
+                errors.append(f"{ui.relative_to(root).as_posix()}: {exc}")
+    documents = sorted(markdown_documents(root))
+    scanned = scanned_documents(documents)
+    for entry in entries:
+        package = entry.parent
+        reached = reachable_files(package, scanned)
+        if reached is None:
             continue
+        for path in sorted(package.rglob("*")):
+            relative = path.relative_to(package).as_posix()
+            if not path.is_file() or any(part.startswith(".") for part in relative.split("/")):
+                continue
+            if relative in UNREFERENCED_ALLOWED or path in reached:
+                continue
+            errors.append(f"{package.name}: unreferenced file: {relative}")
+    for document in documents:
+        relative = document.relative_to(root).as_posix()
         package = next(
             (entry.parent for entry in entries if document.is_relative_to(entry.parent)), None
         )
+        text, links, error = scanned[document]
+        if error is not None:
+            errors.append(f"{relative}: {error}")
+            continue
         try:
-            lines = list(prose_lines(document.read_text(encoding="utf-8")))
+            lines = list(prose_lines(text))
         except ValueError as exc:
             errors.append(f"{relative}: {exc}")
             continue
@@ -143,28 +352,42 @@ def validate(root):
         for anchor, count in Counter(anchors).items():
             if count > 1:
                 errors.append(f"{relative}: duplicate anchor: {anchor}")
-        for destination in markdown_links(document.read_text(encoding="utf-8")):
-            parsed = urlsplit(destination)
-            path = unquote(parsed.path)
-            if (
-                parsed.scheme == "file"
-                or PureWindowsPath(destination).drive
-                or (not parsed.netloc and path.startswith("/"))
-            ):
+        for destination in links:
+            link = resolve_link(document, destination, package or root)
+            if link.status == REMOTE:
+                continue
+            if link.status == NONPORTABLE:
                 errors.append(f"{relative}: nonportable machine path: {destination}")
-                continue
-            if parsed.scheme or parsed.netloc:
-                continue
-            target = (document.parent / path).resolve() if path else document
-            if not target.is_relative_to(package or root):
+            elif link.status == SEPARATOR:
+                # Show the separator as written; the parser percent-encodes it as %5C.
+                errors.append(
+                    f"{relative}: link uses a backslash separator: {unquote(destination)}"
+                )
+            elif link.status == ESCAPES:
                 errors.append(f"{relative}: link escapes skill/repository: {destination}")
-            elif not target.exists():
+            elif link.status == MISSING:
                 errors.append(f"{relative}: missing link target: {destination}")
-            elif re.fullmatch(r"(?:exp-\d+|r-pc\d+(?:-\d+)?)", parsed.fragment):
-                if not target.is_file() or f'id="{parsed.fragment}"' not in target.read_text(
-                    encoding="utf-8"
-                ):
-                    errors.append(f"{relative}: missing explicit anchor: {destination}")
+            elif link.status == NO_ENTRY:
+                errors.append(
+                    f"{relative}: directory link has no index.md or SKILL.md: {destination}"
+                )
+            else:
+                if link.mismatch:
+                    errors.append(
+                        f"{relative}: link case differs from on-disk name: {destination} "
+                        f"(disk: {link.mismatch})"
+                    )
+                fragment = urlsplit(destination).fragment
+                if re.fullmatch(r"(?:exp-\d+|r-pc\d+(?:-\d+)?)", fragment):
+                    try:
+                        body = link.target.read_text(encoding="utf-8")
+                    except (OSError, ValueError) as exc:
+                        errors.append(
+                            f"{relative}: {link.target.relative_to(root).as_posix()}: {exc}"
+                        )
+                    else:
+                        if f'id="{fragment}"' not in body:
+                            errors.append(f"{relative}: missing explicit anchor: {destination}")
     return errors
 
 
@@ -179,7 +402,8 @@ def main():
         print(f"Validation failed: {len(errors)} error(s)")
         return 1
     print(
-        f"PASS: {len(list(args.root.glob('*/SKILL.md')))} skill packages; YAML, distribution files, fences and local link targets"
+        f"PASS: {len(list(args.root.glob('*/SKILL.md')))} skill packages; YAML, distribution files, "
+        "fences, local link targets and unreferenced files"
     )
     return 0
 
