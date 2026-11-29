@@ -236,11 +236,10 @@ class PackageValidationTests(unittest.TestCase):
         except (OSError, NotImplementedError):
             self.skipTest("symlinks are unavailable here")
         self.write_skill("Read [gone](references/gone.md).\n", reference="")
+        errors = validate(self.root)
         self.assertTrue(
-            any(
-                "missing link target" in error and "gone.md" in error
-                for error in validate(self.root)
-            )
+            any("missing link target" in error and "gone.md" in error for error in errors),
+            f"dangling symlink was not reported as missing: {errors}",
         )
 
     def test_missing_root_directory_is_reported_without_crashing(self):

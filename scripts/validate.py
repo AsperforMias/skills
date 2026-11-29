@@ -146,6 +146,10 @@ def resolve_link(document, destination, boundary):
         if not target.exists():
             return Link(MISSING, target)
         return Link(OK, target)
+    if not target.is_dir() and not target.is_file():
+        # Listed in the directory but leading nowhere: a dangling symlink, a device or a
+        # socket. Missing takes precedence over where the phantom target would resolve to.
+        return Link(MISSING, target)
     if not target.resolve().is_relative_to(boundary):
         return Link(ESCAPES, target)
     if target.is_dir():
@@ -154,10 +158,6 @@ def resolve_link(document, destination, boundary):
             if entry is not None and entry.is_file():
                 return Link(OK, entry, mismatch or spelling)
         return Link(NO_ENTRY, target, mismatch)
-    if not target.is_file():
-        # Present in the directory listing but unreadable as a file: a dangling symlink,
-        # a device or a socket. The link does not lead anywhere.
-        return Link(MISSING, target)
     return Link(OK, target, mismatch)
 
 
