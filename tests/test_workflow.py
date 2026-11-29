@@ -6,7 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ZERO_SHA = "0" * 40
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "validate.yml"
 
 
 def run_git(root, *args):
@@ -140,6 +143,21 @@ class WorkflowWhitespaceTests(unittest.TestCase):
                 result = check_pushed_whitespace(root, base)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("a.txt", result.stdout)
+
+
+class PushStepDefinitionTests(unittest.TestCase):
+    """Read the workflow itself, so a regression cannot hide behind a copied shell script."""
+
+    def test_push_step_checks_the_pushed_range(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["validate"]["steps"]
+        step = next(s for s in steps if s.get("name") == "Check pushed diff whitespace")
+        self.assertEqual("bash", step["shell"])
+        script = step["run"]
+        self.assertIn("github.event.before", script)
+        self.assertIn('git diff --check "$base...HEAD"', script)
+        self.assertIn("git rev-list HEAD", script)
+        self.assertNotIn("git diff-tree -m --check --root -r HEAD", script)
 
 
 if __name__ == "__main__":
