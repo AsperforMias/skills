@@ -41,8 +41,14 @@ jobs:
           base="${{ github.event.before }}"
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
              || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            # New branch or force push: check the whole history reachable from HEAD.
-            git diff-tree -m --check --root -r HEAD
+            # New branch or force push: no trustworthy base, so check every commit reachable
+            # from HEAD. `diff-tree ... HEAD` alone only compares the tip with its parent and
+            # would miss whitespace introduced by an earlier commit of the same push.
+            failed=0
+            for commit in $(git rev-list HEAD); do
+              git diff-tree --no-commit-id -m --check --root -r "$commit" || failed=1
+            done
+            [ "$failed" -eq 0 ]
           else
             git diff --check "$base...HEAD"
           fi
