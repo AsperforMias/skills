@@ -5,7 +5,8 @@
 import argparse
 import re
 from collections import Counter
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -15,8 +16,27 @@ MARKDOWN = MarkdownIt("commonmark")
 # Inspect rejected URI schemes as data too; this parser never renders or fetches links.
 MARKDOWN.validateLink = lambda _url: True
 
-# Required by this validator for standalone distribution, so they need no inbound link.
-UNREFERENCED_ALLOWED = frozenset({"LICENSE", "NOTICE", "agents/openai.yaml"})
+# Files this validator requires for standalone distribution, so they need no inbound link.
+REQUIRED_DISTRIBUTION_FILES = ("LICENSE", "NOTICE")
+# Optional UI metadata that the host reads directly, so it needs no inbound link either.
+OPTIONAL_UI_FILE = "agents/openai.yaml"
+UNREFERENCED_ALLOWED = frozenset({*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE})
+
+# Outcomes of resolving one Markdown destination. Both the link loop and the reachability
+# walk go through resolve_link, so they cannot drift apart.
+REMOTE = "remote"
+NONPORTABLE = "nonportable"
+ESCAPES = "escapes"
+MISSING = "missing"
+NO_ENTRY = "no entry document"
+OK = "ok"
+
+
+class Link(NamedTuple):
+    status: str
+    target: Path | None = None
+    # On-disk spelling of the first path component whose case differs from the link.
+    mismatch: str | None = None
 
 
 def markdown_links(text):
@@ -46,27 +66,75 @@ def prose_lines(text):
         raise ValueError("unclosed Markdown fence")
 
 
-def local_target(document, destination, package):
-    """Resolve a Markdown destination to an existing file inside the package, or None."""
+def disk_entry(directory, name):
+    """Return (child, on-disk spelling) for name, matching case-insensitively.
+
+    Comparing directory entries instead of calling exists() keeps the verdict identical on
+    case-sensitive and case-insensitive filesystems.
+    """
+    try:
+        children = {child.name: child for child in directory.iterdir()}
+    except OSError:
+        return None, None
+    if name in children:
+        return children[name], None
+    for spelling, child in children.items():
+        if spelling.casefold() == name.casefold():
+            return child, spelling
+    return None, None
+
+
+def disk_path(base, path):
+    """Resolve a link path under base; report the first component spelled with wrong case."""
+    current = base
+    mismatch = None
+    for part in PurePosixPath(path).parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        child, spelling = disk_entry(current, part)
+        if child is None:
+            return None, mismatch
+        mismatch = mismatch or spelling
+        current = child
+    return current, mismatch
+
+
+def resolve_link(document, destination, boundary):
+    """Classify a Markdown destination, resolving it to an existing file inside boundary."""
     parsed = urlsplit(destination)
-    if parsed.scheme or parsed.netloc:
-        return None
     path = unquote(parsed.path)
-    if not path or PureWindowsPath(destination).drive or path.startswith("/"):
-        return None
-    target = (document.parent / path).resolve()
-    if not target.is_relative_to(package):
-        return None
+    if (
+        parsed.scheme == "file"
+        or PureWindowsPath(destination).drive
+        or (not parsed.netloc and path.startswith("/"))
+    ):
+        return Link(NONPORTABLE)
+    if parsed.scheme or parsed.netloc:
+        return Link(REMOTE)
+    if not path:
+        return Link(OK, document)
+    target, mismatch = disk_path(document.parent, path)
+    if target is None:
+        target = (document.parent / path).resolve()
+        if not target.is_relative_to(boundary):
+            return Link(ESCAPES, target)
+        return Link(MISSING, target)
+    if not target.resolve().is_relative_to(boundary):
+        return Link(ESCAPES, target)
     if target.is_dir():
         for name in ("index.md", "SKILL.md"):
-            if (target / name).is_file():
-                return target / name
-        return None
-    return target if target.is_file() else None
+            entry, spelling = disk_entry(target, name)
+            if entry is not None and entry.is_file():
+                return Link(OK, entry, mismatch or spelling)
+        return Link(NO_ENTRY, target, mismatch)
+    return Link(OK, target, mismatch)
 
 
 def reachable_files(package):
-    """Collect files an installed agent can reach by following local Markdown links."""
+    """Collect files reachable from SKILL.md; None when the entrypoint cannot be decoded."""
     reached = set()
     pending = [package / "SKILL.md"]
     while pending:
@@ -76,10 +144,17 @@ def reachable_files(package):
         reached.add(current)
         if current.suffix.lower() != ".md":
             continue
-        for destination in markdown_links(current.read_text(encoding="utf-8")):
-            target = local_target(current, destination, package)
-            if target is not None:
-                pending.append(target)
+        try:
+            text = current.read_text(encoding="utf-8")
+        except ValueError:
+            if current == package / "SKILL.md":
+                return None
+            # The document loop reports the decoding error for this file.
+            continue
+        for destination in markdown_links(text):
+            link = resolve_link(current, destination, package)
+            if link.status == OK:
+                pending.append(link.target)
     return reached
 
 
@@ -135,7 +210,7 @@ def validate(root):
                 raise ValueError("unfinished skill scaffold")
         except (ValueError, yaml.YAMLError) as exc:
             errors.append(f"{entry.relative_to(root)}: {exc}")
-        for filename in ("LICENSE", "NOTICE"):
+        for filename in REQUIRED_DISTRIBUTION_FILES:
             if not (package / filename).is_file():
                 errors.append(f"{package.name}: missing {filename} for standalone distribution")
         license_path = package / "LICENSE"
@@ -144,7 +219,7 @@ def validate(root):
             expected = (root / "LICENSE").read_text(encoding="utf-8").strip()
             if actual != expected:
                 errors.append(f"{package.name}: LICENSE differs from repository license")
-        ui = package / "agents/openai.yaml"
+        ui = package / OPTIONAL_UI_FILE
         if ui.exists():
             try:
                 config = yaml.safe_load(ui.read_text(encoding="utf-8"))
@@ -170,6 +245,8 @@ def validate(root):
     for entry in entries:
         package = entry.parent
         reached = reachable_files(package)
+        if reached is None:
+            continue
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
             if not path.is_file() or any(part.startswith(".") for part in relative.split("/")):
@@ -194,27 +271,34 @@ def validate(root):
             if count > 1:
                 errors.append(f"{relative}: duplicate anchor: {anchor}")
         for destination in markdown_links(document.read_text(encoding="utf-8")):
-            parsed = urlsplit(destination)
-            path = unquote(parsed.path)
-            if (
-                parsed.scheme == "file"
-                or PureWindowsPath(destination).drive
-                or (not parsed.netloc and path.startswith("/"))
-            ):
+            link = resolve_link(document, destination, package or root)
+            if link.status == REMOTE:
+                continue
+            if link.status == NONPORTABLE:
                 errors.append(f"{relative}: nonportable machine path: {destination}")
-                continue
-            if parsed.scheme or parsed.netloc:
-                continue
-            target = (document.parent / path).resolve() if path else document
-            if not target.is_relative_to(package or root):
+            elif link.status == ESCAPES:
                 errors.append(f"{relative}: link escapes skill/repository: {destination}")
-            elif not target.exists():
+            elif link.status == MISSING:
                 errors.append(f"{relative}: missing link target: {destination}")
-            elif re.fullmatch(r"(?:exp-\d+|r-pc\d+(?:-\d+)?)", parsed.fragment):
-                if not target.is_file() or f'id="{parsed.fragment}"' not in target.read_text(
-                    encoding="utf-8"
-                ):
-                    errors.append(f"{relative}: missing explicit anchor: {destination}")
+            elif link.status == NO_ENTRY:
+                errors.append(
+                    f"{relative}: directory link has no index.md or SKILL.md: {destination}"
+                )
+            else:
+                if link.mismatch:
+                    errors.append(
+                        f"{relative}: link case differs from on-disk name: {destination} "
+                        f"(disk: {link.mismatch})"
+                    )
+                fragment = urlsplit(destination).fragment
+                if re.fullmatch(r"(?:exp-\d+|r-pc\d+(?:-\d+)?)", fragment):
+                    try:
+                        body = link.target.read_text(encoding="utf-8")
+                    except (OSError, ValueError) as exc:
+                        errors.append(f"{relative}: {link.target.relative_to(root)}: {exc}")
+                    else:
+                        if f'id="{fragment}"' not in body:
+                            errors.append(f"{relative}: missing explicit anchor: {destination}")
     return errors
 
 
