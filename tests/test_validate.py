@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check the validator against broken distributable skill packages."""
 
+import io
+import sys
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 import yaml
 
-from scripts.validate import is_markdown, validate
+from scripts.validate import is_markdown, main, skill_entrypoints, validate
 
 
 class PackageValidationTests(unittest.TestCase):
@@ -181,6 +184,31 @@ class PackageValidationTests(unittest.TestCase):
             any("unreferenced" in error and "unused.md" in error for error in validate(self.root))
         )
 
+    def test_link_to_hidden_entry_is_reported(self):
+        # The target exists, so the archive build used to fail with "missing link target"
+        # for a file that is present: the real defect is that hidden entries are never
+        # distributed. Report that here, before packaging.
+        (self.skill / "references/.internal").mkdir()
+        (self.skill / "references/.internal/guide.md").write_text("# Guide\n", encoding="utf-8")
+        self.write_skill("Read [guide](references/.internal/guide.md).\n", reference=self.REFERENCE)
+        errors = validate(self.root)
+        self.assertIn(
+            "sample-skill/SKILL.md: link target is a hidden entry and is not distributed: "
+            "references/.internal/guide.md",
+            errors,
+        )
+        self.assertFalse(any("unreferenced" in error for error in errors))
+
+    def test_repository_github_documents_are_scanned(self):
+        # The root-level exception still holds: collaboration documents in the repository's
+        # own `.github` are read and their local links are checked.
+        (self.root / ".github").mkdir()
+        (self.root / ".github/notes.md").write_text("Read [g](docs/gone.md).\n", encoding="utf-8")
+        errors = validate(self.root)
+        self.assertTrue(
+            any(".github/notes.md: missing link target" in error for error in errors), errors
+        )
+
     def test_transitive_reference_is_not_unreferenced(self):
         (self.skill / "references/deep.md").write_text("# Deep\n", encoding="utf-8")
         (self.skill / "references/details.md").write_text(
@@ -303,6 +331,25 @@ class PackageValidationTests(unittest.TestCase):
         errors = validate(self.root)
         self.assertTrue(any("codec" in error for error in errors))
         self.assertFalse(any("unreferenced" in error for error in errors))
+
+    def test_pass_count_uses_the_validated_entrypoints(self):
+        # A hidden directory holding a SKILL.md used to be reported as a package by the
+        # PASS counter while validation never looked at it.
+        draft = self.root / ".draft"
+        draft.mkdir()
+        (draft / "SKILL.md").write_text(
+            "---\nname: draft\ndescription: Draft skill\nlicense: Apache-2.0\n---\n",
+            encoding="utf-8",
+        )
+        self.assertEqual([self.skill / "SKILL.md"], skill_entrypoints(self.root))
+        self.assertEqual([], validate(self.root))
+        output = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["validate.py", "--root", str(self.root)]),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, main())
+        self.assertIn("PASS: 1 skill packages", output.getvalue())
 
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()
