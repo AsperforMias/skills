@@ -9,7 +9,7 @@
 - Reject skill packages that ship files no Markdown link can reach; `LICENSE`, `NOTICE` and `agents/openai.yaml` stay exempt as the distribution files validation itself requires.
 - Judge every link once, in one resolver shared by the reachability walk and the link check: a spelling that differs in case from the file on disk is reported as such on every platform, a directory link resolves to `index.md` or `SKILL.md` before anchors are checked, `..` is normalized before the disk is touched, a backslash separator is its own verdict, and a link that leads nowhere (missing file, dangling symlink) is reported missing rather than as an escape.
 - Report an undecodable Markdown document, `LICENSE` or entrypoint as one error instead of a traceback that drops every remaining finding.
-- Read and parse each document once: a full validation of this repository drops from 3.4s to 2.5s on Windows, and the suite grows from 22 to 36 cases.
+- Read and parse each document once: the document loop, the reachability walk and the explicit-anchor check share a single scan of the repository, so no Markdown document is decoded twice (the shared root `LICENSE` is still read once per package); the suite grows from 22 to 36 cases.
 - Add `pr-review` rule `R17` (dependency and license admission): classify newly introduced, promoted and version-changed dependencies, recheck the license when a package is promoted or upgraded, and treat an unexplained move to git, a local path, a fork or a look-alike name as a finding.
 
 Released as `v0.1.2` from `main`; this does not imply real-task acceptance.

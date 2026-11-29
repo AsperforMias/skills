@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check the validator against broken distributable skill packages."""
 
+import io
+import sys
 import tempfile
 import unittest
+from collections import Counter
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
-from scripts.validate import validate
+from scripts.validate import is_markdown, main, skill_entrypoints, validate
 
 
 class PackageValidationTests(unittest.TestCase):
@@ -124,10 +129,84 @@ class PackageValidationTests(unittest.TestCase):
                 ui.write_text(yaml.safe_dump(config), encoding="utf-8")
                 self.assertTrue(validate(self.root))
 
+    def test_each_markdown_document_is_read_once(self):
+        # One scan for the whole repository: the document loop, the reachability walk and the
+        # explicit-anchor check share it, so every Markdown document — the entrypoint parsed
+        # for frontmatter and targeted twice by links included — is decoded exactly once.
+        (self.skill / "references/details.md").write_text(
+            '<a id="r-pc45-02"></a>\n\nText.\n\n<a id="r-pc45-03"></a>\n', encoding="utf-8"
+        )
+        (self.skill / "references/data.txt").write_text('id="exp-7"\n', encoding="utf-8")
+        self.write_skill(
+            "Read [a](references/details.md#r-pc45-02) and [b](references/details.md#r-pc45-03), "
+            "then [c](references/data.txt#exp-7) and [d](references/data.txt#exp-7).\n",
+            reference="",
+        )
+        # `wraps` cannot bind a patched class attribute, so autospec passes the path explicitly
+        # while side_effect keeps the real read.
+        with mock.patch.object(
+            Path, "read_text", autospec=True, side_effect=Path.read_text
+        ) as read_text:
+            self.assertEqual([], validate(self.root))
+        reads = Counter(
+            call.args[0] for call in read_text.call_args_list if is_markdown(call.args[0])
+        )
+        self.assertEqual(
+            sorted(
+                [
+                    (self.skill / "SKILL.md").resolve(),
+                    (self.skill / "references/details.md").resolve(),
+                ]
+            ),
+            sorted(reads),
+        )
+        for path, count in reads.items():
+            self.assertEqual(1, count, f"{path} was decoded {count} times")
+
+    def test_non_string_frontmatter_key_is_reported_without_crashing(self):
+        # YAML parses `1: stray` into an int key. Comparing it against the allowed string
+        # keys raised TypeError past the validator's handler, dropping every other finding.
+        (self.skill / "SKILL.md").write_text(
+            "---\nname: sample-skill\ndescription: Use when testing a package.\n"
+            "license: Apache-2.0\n1: stray\n---\n\n" + self.REFERENCE,
+            encoding="utf-8",
+        )
+        (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
+        errors = validate(self.root)
+        self.assertIn("sample-skill/SKILL.md: unsupported frontmatter fields: 1", errors)
+        self.assertTrue(
+            any("unreferenced" in error and "unused.md" in error for error in errors), errors
+        )
+
     def test_unreferenced_file_is_reported(self):
         (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
         self.assertTrue(
             any("unreferenced" in error and "unused.md" in error for error in validate(self.root))
+        )
+
+    def test_link_to_hidden_entry_is_reported(self):
+        # The target exists, so the archive build used to fail with "missing link target"
+        # for a file that is present: the real defect is that hidden entries are never
+        # distributed. Report that here, before packaging.
+        (self.skill / "references/.internal").mkdir()
+        (self.skill / "references/.internal/guide.md").write_text("# Guide\n", encoding="utf-8")
+        self.write_skill("Read [guide](references/.internal/guide.md).\n", reference=self.REFERENCE)
+        errors = validate(self.root)
+        self.assertIn(
+            "sample-skill/SKILL.md: link target is a hidden entry and is not distributed: "
+            "references/.internal/guide.md",
+            errors,
+        )
+        self.assertFalse(any("unreferenced" in error for error in errors))
+
+    def test_repository_github_documents_are_scanned(self):
+        # The root-level exception still holds: collaboration documents in the repository's
+        # own `.github` are read and their local links are checked.
+        (self.root / ".github").mkdir()
+        (self.root / ".github/notes.md").write_text("Read [g](docs/gone.md).\n", encoding="utf-8")
+        errors = validate(self.root)
+        self.assertTrue(
+            any(".github/notes.md: missing link target" in error for error in errors), errors
         )
 
     def test_transitive_reference_is_not_unreferenced(self):
@@ -252,6 +331,25 @@ class PackageValidationTests(unittest.TestCase):
         errors = validate(self.root)
         self.assertTrue(any("codec" in error for error in errors))
         self.assertFalse(any("unreferenced" in error for error in errors))
+
+    def test_pass_count_uses_the_validated_entrypoints(self):
+        # A hidden directory holding a SKILL.md used to be reported as a package by the
+        # PASS counter while validation never looked at it.
+        draft = self.root / ".draft"
+        draft.mkdir()
+        (draft / "SKILL.md").write_text(
+            "---\nname: draft\ndescription: Draft skill\nlicense: Apache-2.0\n---\n",
+            encoding="utf-8",
+        )
+        self.assertEqual([self.skill / "SKILL.md"], skill_entrypoints(self.root))
+        self.assertEqual([], validate(self.root))
+        output = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["validate.py", "--root", str(self.root)]),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, main())
+        self.assertIn("PASS: 1 skill packages", output.getvalue())
 
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()
