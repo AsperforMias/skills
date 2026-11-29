@@ -63,7 +63,7 @@ Automatic discovery does not grant permission to publish, push, merge or deploy.
 
 Each skill has `SKILL.md`, `agents/openai.yaml`, and references. Task Issue output templates live in `assets/`. The repository also includes `scripts/validate.py`, validator regression tests, `.github/` collaboration templates and CI, and `docs/` conversion evidence.
 
-Read [architecture](docs/architecture.md), [provenance](docs/provenance.md), [source manifest](docs/source-manifest.json), and [behavioral validation](docs/validation.md). This repository is the maintained source for these packages; upstream documents are not loaded at runtime or synchronized automatically. Import hashes distinguish working-tree revisions from their committed baseline. An import date does not refresh a historical validation date. Community documents are bilingual; skill instructions and references currently use Chinese.
+Read [architecture](docs/architecture.md), [provenance](docs/provenance.md), [source manifest](docs/source-manifest.json), and [behavioral validation](docs/validation.md). This repository is the maintained source for these packages; upstream documents are not loaded at runtime or synchronized automatically. The import manifest records each source's working-tree SHA-256 and whether it differs from the imported input. An import date does not refresh a historical validation date. Community documents are bilingual; skill instructions and references currently use Chinese.
 
 ## Validation
 
@@ -79,7 +79,9 @@ python -m ruff format --check scripts tests
 python scripts/validate.py
 python -m unittest discover -s tests -v
 python -m scripts.package --output-dir dist
-git diff --check
+git diff --check origin/main...HEAD                           # committed work
+git diff --cached --check                                     # staged
+git diff --check                                              # unstaged
 ```
 
 On Windows without activation, use `.venv\Scripts\python.exe` for subsequent Python commands. Checks cover package metadata, distribution files, fences, Markdown links, machine-path rejection, and explicit rule/experience index anchors. The package command builds and independently validates one zip per skill and writes `SHA256SUMS`. Checks do not execute workflows, verify remote URLs or prove agent behavior. CI runs the same gates on Linux and Windows with Python 3.11 and 3.14, uploads the validated packages, and checks the exact PR or pushed diff for whitespace errors. Changes reach `main` only through a pull request that passes all four `validate` checks, and the `main-protection` ruleset blocks deletion and non-fast-forward pushes there; repository administrators keep the bypass role for releases and incidents. See [offline scenarios](docs/validation.md) for behavioral changes.

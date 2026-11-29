@@ -63,7 +63,7 @@ cp -R "./$skill_name" "$skill_root/$skill_name"
 
 每个技能包含 `SKILL.md`、`agents/openai.yaml` 和参考资料；Task Issue 模板放在 `assets/`。仓库另含 `scripts/validate.py`、校验器回归测试、`.github/` 协作模板与 CI，以及 `docs/` 转换依据。
 
-详见[架构](docs/architecture.md)、[来源](docs/provenance.md)、[导入清单](docs/source-manifest.json)及[行为验证](docs/validation.md)。本仓库是这些技能包的维护源，运行时不访问原工作台，也不自动同步上游。导入摘要区分工作区修订与已提交基线，导入日期不代替历史验证日期。社区文档中英文对照，技能正文与参考资料当前以中文提供。
+详见[架构](docs/architecture.md)、[来源](docs/provenance.md)、[导入清单](docs/source-manifest.json)及[行为验证](docs/validation.md)。本仓库是这些技能包的维护源，运行时不加载上游资料，也不自动同步上游。导入清单记录每份来源的工作区字节摘要，以及是否与导入输入不同，导入日期不代替历史验证日期。社区文档中英文对照，技能正文与参考资料当前以中文提供。
 
 ## 校验
 
@@ -79,7 +79,9 @@ python -m ruff format --check scripts tests
 python scripts/validate.py
 python -m unittest discover -s tests -v
 python -m scripts.package --output-dir dist
-git diff --check
+git diff --check origin/main...HEAD                           # 已提交部分
+git diff --cached --check                                     # 已暂存
+git diff --check                                              # 未暂存
 ```
 
 Windows 不激活环境时，后续 Python 命令改用 `.venv\Scripts\python.exe`。校验覆盖元数据、分发文件、围栏、Markdown 链接、机器路径拒绝及显式规则/经验索引锚点。打包命令为每个技能生成并独立复验 zip，同时写入 `SHA256SUMS`。它不执行技能流程、不验证远端 URL，也不证明 agent 行为。CI 在 Linux、Windows 及 Python 3.11、3.14 组合上运行相同门禁，上传已验证的包，并检查准确的 PR 或推送差异中的空白错误。改动只能通过 PR 进入 `main`，且该 PR 必须通过四个 `validate` 检查；`main-protection` ruleset 禁止删除与强推；仓库管理员保留 bypass 角色，用于发布与事故处理。行为变化应复测[离线场景](docs/validation.md)。
