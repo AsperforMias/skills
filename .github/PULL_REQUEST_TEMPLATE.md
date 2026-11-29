@@ -10,7 +10,7 @@
 - [ ] `python scripts/validate.py`
 - [ ] `python -m unittest discover -s tests -v`
 - [ ] `python -m scripts.package --output-dir dist`
-- [ ] `git diff --check`
+- [ ] `git diff --check origin/main...HEAD`
 - [ ] Applicable behavioral scenarios rerun, or non-applicability explained / 复测适用行为场景或说明不适用
 - [ ] English/Chinese community docs aligned when affected / 相关中英文社区文档同步
 

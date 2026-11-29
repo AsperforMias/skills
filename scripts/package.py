@@ -9,9 +9,25 @@ import zipfile
 from pathlib import Path
 
 try:
-    from scripts.validate import validate
+    from scripts.validate import hidden_segment, skill_entrypoints, validate
 except ModuleNotFoundError:  # Support `python scripts/package.py` from the clone root.
-    from validate import validate
+    from validate import hidden_segment, skill_entrypoints, validate
+
+
+# Fixed archive metadata: the same tree must produce the same bytes on Linux and Windows,
+# so a build timestamp, the host platform or the host permission bits may not leak in.
+ARCHIVE_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+ARCHIVE_FILE_MODE = 0o100644 << 16
+ARCHIVE_CREATE_SYSTEM = 3  # Unix, recorded identically on every runner.
+
+
+def archive_entry(name):
+    """Describe one archive member with metadata that does not depend on the machine."""
+    entry = zipfile.ZipInfo(filename=name, date_time=ARCHIVE_TIMESTAMP)
+    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.external_attr = ARCHIVE_FILE_MODE
+    entry.create_system = ARCHIVE_CREATE_SYSTEM
+    return entry
 
 
 def build_packages(root, output):
@@ -22,17 +38,27 @@ def build_packages(root, output):
     output.mkdir(parents=True, exist_ok=True)
     archives = []
     checksums = []
-    for entry in sorted(root.glob("*/SKILL.md")):
+    for entry in skill_entrypoints(root):
         package = entry.parent
         if output.is_relative_to(package):
             raise ValueError("Output must be outside skill directories")
-        files = sorted(path for path in package.rglob("*") if path.is_file())
-        if any(path.is_symlink() for path in package.rglob("*")):
+        # Hidden files and directories are editor and tooling artifacts: the validator
+        # ignores them, so the archive must not ship them either.
+        files = sorted(
+            path
+            for path in package.rglob("*")
+            if path.is_file() and not hidden_segment(path.relative_to(root))
+        )
+        if any(
+            path.is_symlink() and not hidden_segment(path.relative_to(root))
+            for path in package.rglob("*")
+        ):
             raise ValueError(f"{package.name}: distribution must not contain symlinks")
         archive_path = output / f"{package.name}.zip"
         with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in files:
-                archive.write(path, path.relative_to(root).as_posix())
+                name = path.relative_to(root).as_posix()
+                archive.writestr(archive_entry(name), path.read_bytes())
         with tempfile.TemporaryDirectory(prefix="skill-distribution-") as task_temp:
             extracted = Path(task_temp)
             with zipfile.ZipFile(archive_path) as archive:
@@ -47,7 +73,9 @@ def build_packages(root, output):
         checksums.append(
             f"{hashlib.sha256(archive_path.read_bytes()).hexdigest()}  {archive_path.name}"
         )
-    (output / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8")
+    # `newline="\n"` keeps the manifest byte-identical off Windows: `sha256sum -c` treats a
+    # carriage return as part of the file name and reports every entry as missing.
+    (output / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8", newline="\n")
     return archives
 
 

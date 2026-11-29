@@ -1017,7 +1017,7 @@ grep，看命中处是不是表格/清单）；同族事件（`artifact_processi
 
 **顺带**：这类「守卫自身漏检」的 finding，用**同一语料同时跑 head 与候选修复**最有力（本例 18 例：
 head 误判 6、候选 0，且 PR 自带 7 个测试不改仍全绿）。同时列出「候选修复仍未覆盖」的形式（本例无 scheme 的
-裸域名与 protocol-relative），并说明为什么不能顺手补（裸域名匹配会把 `someone@antfin.com` 判红）。
+裸域名与 protocol-relative），并说明为什么不能顺手补（裸域名匹配会把 `someone@example.com` 判红）。
 
 **关键词**：`validated_at: 2026-11-14`、`validated_ref: oceanbase/powercontext #2635 head c18f3476 / 线程 4570421228`、
 `applies_to: 复核他人（含并行身份）已有 finding，尤其是引用代码行的行内评论`、

@@ -22,6 +22,11 @@ REQUIRED_DISTRIBUTION_FILES = ("LICENSE", "NOTICE")
 OPTIONAL_UI_FILE = "agents/openai.yaml"
 UNREFERENCED_ALLOWED = frozenset({*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE})
 
+# Repository-level documents live in `.github` too. That directory is hidden on disk, so the
+# scan keeps it in view; inside a package the same name stays excluded, because a package
+# ships what its entrypoint references and nothing else.
+REPOSITORY_VISIBLE_HIDDEN = frozenset({".github"})
+
 # Outcomes of resolving one Markdown destination. Both the link loop and the reachability
 # walk go through resolve_link, so they cannot drift apart.
 REMOTE = "remote"
@@ -166,13 +171,52 @@ def is_markdown(path):
     return path.suffix.lower() == ".md"
 
 
+def hidden_segment(relative, keep=frozenset()):
+    """True when any segment of a path is hidden, unless that segment is in keep.
+
+    Hidden files and directories (`.DS_Store`, `references/.#details.md`, `.draft/`) are
+    editor and tooling artifacts. Inside a package they never enter a distribution archive
+    and never count as unreferenced files, so an untracked `.DS_Store` cannot block
+    packaging.
+
+    `keep` matches at any depth, so a caller that means "only at the top" has to say so:
+    `markdown_documents` keeps `.github` for the repository root alone, and the archive
+    filter and the unreferenced check keep nothing, so a package's own `.github` stays
+    hidden.
+    """
+    return any(part.startswith(".") and part not in keep for part in Path(relative).parts)
+
+
+def skill_entrypoints(root):
+    """Return the sorted `SKILL.md` entrypoint of every skill package under root.
+
+    This is the single definition of what counts as a skill package: a hidden directory is
+    a draft or a tooling artifact, not a package, so the validator and the archive builder
+    cannot disagree about how many packages the tree holds.
+    """
+    return sorted(
+        entry
+        for entry in root.glob("*/SKILL.md")
+        if entry.is_file() and not entry.parent.name.startswith(".")
+    )
+
+
 def markdown_documents(root):
-    """Every Markdown document the validator reads, hidden paths excluded."""
+    """Every Markdown document the validator reads, hidden paths excluded.
+
+    `.github` is the sole exception, and only as the first segment under the repository
+    root: those are the collaboration documents, and their local links deserve the same
+    check as every other document. The same name deeper in the tree, such as a package's
+    own `.github`, is a hidden directory like any other: a package ships what its
+    entrypoint references, so that copy is neither scanned nor distributed.
+    """
     for path in root.rglob("*"):
         if not path.is_file() or not is_markdown(path):
             continue
         relative = path.relative_to(root)
-        if any(part.startswith(".") and part != ".github" for part in relative.parts):
+        first = relative.parts[0] if relative.parts else ""
+        keep = REPOSITORY_VISIBLE_HIDDEN if first in REPOSITORY_VISIBLE_HIDDEN else frozenset()
+        if hidden_segment(relative, keep=keep):
             continue
         yield path
 
@@ -180,8 +224,8 @@ def markdown_documents(root):
 def scanned_documents(documents):
     """Read and parse each document once, keeping the failure that prevented it.
 
-    The link check and the reachability walk share this map, so no document is decoded
-    or parsed twice and both see the same links.
+    The document loop, the reachability walk and the explicit-anchor check share this map,
+    so no document is decoded or parsed twice and every check sees the same links.
     """
     scanned = {}
     for path in documents:
@@ -192,6 +236,24 @@ def scanned_documents(documents):
         else:
             scanned[path] = (text, tuple(markdown_links(text)), None)
     return scanned
+
+
+def anchor_text(target, scanned, cache):
+    """Return (text, error) for an explicit-anchor target, reading each target at most once.
+
+    Markdown targets reuse the scan the link check and the reachability walk already did, so
+    the anchor check sees the same text as every other check. Targets the scan does not hold
+    (non-Markdown files) are read once and kept in cache for the remaining links.
+    """
+    if target in scanned:
+        text, _, error = scanned[target]
+        return text, error
+    if target not in cache:
+        try:
+            cache[target] = (target.read_text(encoding="utf-8"), None)
+        except (OSError, ValueError) as exc:
+            cache[target] = (None, exc)
+    return cache[target]
 
 
 def reachable_files(package, scanned):
@@ -223,11 +285,7 @@ def validate(root):
     if not root.is_dir():
         return [f"{root}: not a directory"]
     errors = []
-    entries = sorted(
-        entry
-        for entry in root.glob("*/SKILL.md")
-        if entry.is_file() and not entry.parent.name.startswith(".")
-    )
+    entries = skill_entrypoints(root)
     for directory in root.iterdir():
         if directory.is_dir() and not directory.name.startswith("."):
             if not (directory / "SKILL.md").exists() and any(
@@ -252,9 +310,12 @@ def validate(root):
                     raise ValueError("frontmatter must be a mapping")
                 allowed = {"name", "description", "license", "allowed-tools", "metadata"}
                 if meta.keys() - allowed:
+                    # `str()` renders the parsed value, not the on-disk spelling: `true:` is
+                    # reported as `True` and `null:` as `None`. Mixed key types still sort and
+                    # join, which sorting or joining the raw keys would not be.
                     raise ValueError(
                         "unsupported frontmatter fields: "
-                        + ", ".join(sorted(meta.keys() - allowed))
+                        + ", ".join(sorted(map(str, meta.keys() - allowed)))
                     )
                 if meta.get("name") != package.name:
                     raise ValueError("skill name must match its directory")
@@ -320,8 +381,6 @@ def validate(root):
                     raise ValueError("implicit invocation unexpectedly disabled")
             except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
                 errors.append(f"{ui.relative_to(root).as_posix()}: {exc}")
-    documents = sorted(markdown_documents(root))
-    scanned = scanned_documents(documents)
     for entry in entries:
         package = entry.parent
         reached = reachable_files(package, scanned)
@@ -329,11 +388,12 @@ def validate(root):
             continue
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
-            if not path.is_file() or any(part.startswith(".") for part in relative.split("/")):
+            if not path.is_file() or hidden_segment(relative):
                 continue
             if relative in UNREFERENCED_ALLOWED or path in reached:
                 continue
             errors.append(f"{package.name}: unreferenced file: {relative}")
+    anchor_cache = {}
     for document in documents:
         relative = document.relative_to(root).as_posix()
         package = next(
@@ -377,17 +437,31 @@ def validate(root):
                         f"{relative}: link case differs from on-disk name: {destination} "
                         f"(disk: {link.mismatch})"
                     )
+                if (
+                    package is not None
+                    and link.target is not None
+                    and link.target.is_relative_to(package)
+                    and hidden_segment(link.target.relative_to(package))
+                ):
+                    # The file is in the tree but never in the archive, so a reader of the
+                    # installed package would follow this link into nothing. Report the
+                    # distribution gap here instead of letting the archive build fail on a
+                    # missing target that is in fact present.
+                    errors.append(
+                        f"{relative}: link target is a hidden entry and is not distributed: "
+                        f"{destination}"
+                    )
+                    continue
                 fragment = urlsplit(destination).fragment
                 if re.fullmatch(r"(?:exp-\d+|r-pc\d+(?:-\d+)?)", fragment):
-                    try:
-                        body = link.target.read_text(encoding="utf-8")
-                    except (OSError, ValueError) as exc:
+                    body, anchor_error = anchor_text(link.target, scanned, anchor_cache)
+                    if anchor_error is not None:
                         errors.append(
-                            f"{relative}: {link.target.relative_to(root).as_posix()}: {exc}"
+                            f"{relative}: {link.target.relative_to(root).as_posix()}: "
+                            f"{anchor_error}"
                         )
-                    else:
-                        if f'id="{fragment}"' not in body:
-                            errors.append(f"{relative}: missing explicit anchor: {destination}")
+                    elif f'id="{fragment}"' not in body:
+                        errors.append(f"{relative}: missing explicit anchor: {destination}")
     return errors
 
 
@@ -402,7 +476,7 @@ def main():
         print(f"Validation failed: {len(errors)} error(s)")
         return 1
     print(
-        f"PASS: {len(list(args.root.glob('*/SKILL.md')))} skill packages; YAML, distribution files, "
+        f"PASS: {len(skill_entrypoints(args.root))} skill packages; YAML, distribution files, "
         "fences, local link targets and unreferenced files"
     )
     return 0
