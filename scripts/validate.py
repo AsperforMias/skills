@@ -84,13 +84,28 @@ def disk_entry(directory, name):
     return None, None
 
 
+def normalized_parts(path):
+    """Split a link path, dropping `.` and cancelling `name/..` lexically.
+
+    A component that does not exist still cancels a following `..`, so the walk never
+    fails on a segment the reader never visits.
+    """
+    parts = []
+    for part in PurePosixPath(path).parts:
+        if part in ("", "."):
+            continue
+        if part == ".." and parts and parts[-1] != "..":
+            parts.pop()
+        else:
+            parts.append(part)
+    return parts
+
+
 def disk_path(base, path):
     """Resolve a link path under base; report the first component spelled with wrong case."""
     current = base
     mismatch = None
-    for part in PurePosixPath(path).parts:
-        if part in ("", "."):
-            continue
+    for part in normalized_parts(path):
         if part == "..":
             current = current.parent
             continue
@@ -118,10 +133,14 @@ def resolve_link(document, destination, boundary):
         return Link(OK, document)
     target, mismatch = disk_path(document.parent, path)
     if target is None:
+        # The directory walk could not follow every component; judge the resolved path
+        # instead of assuming the target is gone.
         target = (document.parent / path).resolve()
         if not target.is_relative_to(boundary):
             return Link(ESCAPES, target)
-        return Link(MISSING, target)
+        if not target.exists():
+            return Link(MISSING, target)
+        return Link(OK, target)
     if not target.resolve().is_relative_to(boundary):
         return Link(ESCAPES, target)
     if target.is_dir():
@@ -133,6 +152,11 @@ def resolve_link(document, destination, boundary):
     return Link(OK, target, mismatch)
 
 
+def is_markdown(path):
+    """Treat a Markdown suffix as Markdown on every platform, matching the walk below."""
+    return path.suffix.lower() == ".md"
+
+
 def reachable_files(package):
     """Collect files reachable from SKILL.md; None when the entrypoint cannot be decoded."""
     reached = set()
@@ -142,7 +166,7 @@ def reachable_files(package):
         if current in reached or not current.is_file():
             continue
         reached.add(current)
-        if current.suffix.lower() != ".md":
+        if not is_markdown(current):
             continue
         try:
             text = current.read_text(encoding="utf-8")
@@ -254,7 +278,8 @@ def validate(root):
             if relative in UNREFERENCED_ALLOWED or path in reached:
                 continue
             errors.append(f"{package.name}: unreferenced file: {relative}")
-    for document in sorted(root.rglob("*.md")):
+    documents = sorted(p for p in root.rglob("*") if p.is_file() and is_markdown(p))
+    for document in documents:
         relative = document.relative_to(root)
         if any(part.startswith(".") and part != ".github" for part in relative.parts):
             continue

@@ -198,6 +198,17 @@ class PackageValidationTests(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertTrue("codec" in errors[0])
 
+    def test_missing_segment_cancelled_by_dotdot_is_not_reported(self):
+        self.write_skill("Read [details](unused/../references/details.md).\n", reference="")
+        self.assertEqual([], validate(self.root))
+
+    def test_uppercase_markdown_suffix_is_validated_on_every_platform(self):
+        (self.skill / "references/legacy.MD").write_bytes(b"# caf\xe9\n")
+        self.write_skill("Read [legacy](references/legacy.MD).\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
     def test_undecodable_entrypoint_skips_reachability(self):
         (self.skill / "SKILL.md").write_bytes(b"---\nname: sample-skill\n---\n\n# caf\xe9\n")
         errors = validate(self.root)
