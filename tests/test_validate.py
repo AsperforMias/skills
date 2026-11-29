@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check the validator against broken distributable skill packages."""
 
+import io
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
-from scripts.validate import validate
+from scripts.validate import main, skill_entrypoints, validate
 
 
 class PackageValidationTests(unittest.TestCase):
@@ -252,6 +256,25 @@ class PackageValidationTests(unittest.TestCase):
         errors = validate(self.root)
         self.assertTrue(any("codec" in error for error in errors))
         self.assertFalse(any("unreferenced" in error for error in errors))
+
+    def test_pass_count_uses_the_validated_entrypoints(self):
+        # A hidden directory holding a SKILL.md used to be reported as a package by the
+        # PASS counter while validation never looked at it.
+        draft = self.root / ".draft"
+        draft.mkdir()
+        (draft / "SKILL.md").write_text(
+            "---\nname: draft\ndescription: Draft skill\nlicense: Apache-2.0\n---\n",
+            encoding="utf-8",
+        )
+        self.assertEqual([self.skill / "SKILL.md"], skill_entrypoints(self.root))
+        self.assertEqual([], validate(self.root))
+        output = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["validate.py", "--root", str(self.root)]),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, main())
+        self.assertIn("PASS: 1 skill packages", output.getvalue())
 
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()

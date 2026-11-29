@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 from scripts.package import build_packages
+from scripts.validate import validate
 
 
 class DistributionTests(unittest.TestCase):
@@ -54,6 +55,38 @@ class DistributionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_packages(self.root, output)
         self.assertFalse(list(output.glob("*.zip")))
+
+    def test_hidden_files_stay_out_of_the_archive(self):
+        (self.skill / ".DS_Store").write_bytes(b"\x00\x01artifact")
+        (self.skill / "references/.#details.md").write_bytes(b"lock file\n")
+        output = self.root / "dist"
+        archives = build_packages(self.root, output)
+        with zipfile.ZipFile(archives[0]) as archive:
+            names = archive.namelist()
+        self.assertIn("example-skill/references/example.md", names)
+        self.assertFalse([name for name in names if ".DS_Store" in name or ".#details" in name])
+
+    def test_hidden_skill_directory_is_not_a_package(self):
+        # A draft package is not a package: it must neither fail validation because its own
+        # links are unfinished nor be silently shipped inside the distribution archive.
+        draft = self.root / ".draft"
+        (draft / "references").mkdir(parents=True)
+        (draft / "SKILL.md").write_text(
+            "---\nname: draft\ndescription: Draft skill\nlicense: Apache-2.0\n---\n\n"
+            "Read [absent](references/absent.md).\n",
+            encoding="utf-8",
+        )
+        (draft / "references/orphan.md").write_text("# Orphan\n", encoding="utf-8")
+        output = self.root / "dist"
+        self.assertEqual([], validate(self.root))
+        archives = build_packages(self.root, output)
+        self.assertEqual(["example-skill.zip"], [path.name for path in archives])
+        for archive_path in archives:
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertFalse(
+                    [name for name in archive.namelist() if name.startswith(".draft/")]
+                )
+        self.assertFalse((output / "SHA256SUMS").read_text(encoding="utf-8").count("draft"))
 
 
 if __name__ == "__main__":

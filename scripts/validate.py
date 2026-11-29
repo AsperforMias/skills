@@ -166,6 +166,30 @@ def is_markdown(path):
     return path.suffix.lower() == ".md"
 
 
+def hidden_segment(relative):
+    """True when any segment of a package-relative path is a hidden entry.
+
+    Hidden files and directories (`.DS_Store`, `references/.#details.md`, `.draft/`) are
+    editor and tooling artifacts. They never enter a distribution archive and never count
+    as unreferenced files, so an untracked `.DS_Store` cannot block packaging.
+    """
+    return any(part.startswith(".") for part in Path(relative).parts)
+
+
+def skill_entrypoints(root):
+    """Return the sorted `SKILL.md` entrypoint of every skill package under root.
+
+    This is the single definition of what counts as a skill package: a hidden directory is
+    a draft or a tooling artifact, not a package, so the validator and the archive builder
+    cannot disagree about how many packages the tree holds.
+    """
+    return sorted(
+        entry
+        for entry in root.glob("*/SKILL.md")
+        if entry.is_file() and not entry.parent.name.startswith(".")
+    )
+
+
 def markdown_documents(root):
     """Every Markdown document the validator reads, hidden paths excluded."""
     for path in root.rglob("*"):
@@ -223,11 +247,7 @@ def validate(root):
     if not root.is_dir():
         return [f"{root}: not a directory"]
     errors = []
-    entries = sorted(
-        entry
-        for entry in root.glob("*/SKILL.md")
-        if entry.is_file() and not entry.parent.name.startswith(".")
-    )
+    entries = skill_entrypoints(root)
     for directory in root.iterdir():
         if directory.is_dir() and not directory.name.startswith("."):
             if not (directory / "SKILL.md").exists() and any(
@@ -329,7 +349,7 @@ def validate(root):
             continue
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
-            if not path.is_file() or any(part.startswith(".") for part in relative.split("/")):
+            if not path.is_file() or hidden_segment(relative):
                 continue
             if relative in UNREFERENCED_ALLOWED or path in reached:
                 continue
@@ -402,7 +422,7 @@ def main():
         print(f"Validation failed: {len(errors)} error(s)")
         return 1
     print(
-        f"PASS: {len(list(args.root.glob('*/SKILL.md')))} skill packages; YAML, distribution files, "
+        f"PASS: {len(skill_entrypoints(args.root))} skill packages; YAML, distribution files, "
         "fences, local link targets and unreferenced files"
     )
     return 0
