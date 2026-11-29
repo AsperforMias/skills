@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 from scripts.package import build_packages
+from scripts.validate import validate
 
 
 class DistributionTests(unittest.TestCase):
@@ -101,6 +102,88 @@ class DistributionTests(unittest.TestCase):
                 (self.skill / "references/example.md").read_bytes(),
                 archive.read("example-skill/references/example.md"),
             )
+
+    def test_link_to_hidden_entry_prevents_distribution(self):
+        # A link into a hidden directory resolves on disk but not in the archive. The build
+        # must refuse at the source, not fail later with a misleading missing-target message.
+        (self.skill / "references/.internal").mkdir()
+        (self.skill / "references/.internal/guide.md").write_text("# Guide\n", encoding="utf-8")
+        (self.skill / "SKILL.md").write_text(
+            "---\nname: example-skill\ndescription: Example skill\nlicense: Apache-2.0\n---\n"
+            "\nRead [guide](references/.internal/guide.md).\n",
+            encoding="utf-8",
+        )
+        (self.skill / "references/example.md").unlink()
+        output = self.root / "dist"
+        with self.assertRaises(ValueError) as caught:
+            build_packages(self.root, output)
+        self.assertTrue(
+            str(caught.exception).startswith("Invalid source packages"),
+            f"unexpected message: {caught.exception}",
+        )
+        self.assertIn("link target is a hidden entry and is not distributed", str(caught.exception))
+        self.assertFalse(list(output.glob("*.zip")))
+
+    def write_package_github_notes(self):
+        """A package-local `.github` holding a document with a broken link."""
+        (self.skill / ".github").mkdir()
+        (self.skill / ".github/notes.md").write_text(
+            "Read [g](../references/gone.md).\n", encoding="utf-8"
+        )
+
+    def test_package_github_directory_is_not_distributed(self):
+        # `.github` is kept for the repository root only. Inside a package it is a hidden
+        # directory like any other: its files must not enter the archive, and it must not be
+        # reported as unreferenced either. This pins both non-scanning call sites.
+        self.write_package_github_notes()
+        output = self.root / "dist"
+        archives = build_packages(self.root, output)
+        self.assertEqual(["example-skill.zip"], [path.name for path in archives])
+        with zipfile.ZipFile(archives[0]) as archive:
+            names = archive.namelist()
+        self.assertFalse([name for name in names if ".github" in name])
+        self.assertFalse([name for name in names if "notes.md" in name])
+        self.assertFalse(
+            any("unreferenced" in error and ".github" in error for error in validate(self.root))
+        )
+
+    def test_package_github_documents_are_not_scanned(self):
+        # The broken link inside the package-local `.github` is never read, because that
+        # directory is not part of the document scan. Pins the depth of the root exception.
+        self.write_package_github_notes()
+        self.assertEqual([], validate(self.root))
+
+    def test_hidden_files_stay_out_of_the_archive(self):
+        (self.skill / ".DS_Store").write_bytes(b"\x00\x01artifact")
+        (self.skill / "references/.#details.md").write_bytes(b"lock file\n")
+        output = self.root / "dist"
+        archives = build_packages(self.root, output)
+        with zipfile.ZipFile(archives[0]) as archive:
+            names = archive.namelist()
+        self.assertIn("example-skill/references/example.md", names)
+        self.assertFalse([name for name in names if ".DS_Store" in name or ".#details" in name])
+
+    def test_hidden_skill_directory_is_not_a_package(self):
+        # A draft package is not a package: it must neither fail validation because its own
+        # links are unfinished nor be silently shipped inside the distribution archive.
+        draft = self.root / ".draft"
+        (draft / "references").mkdir(parents=True)
+        (draft / "SKILL.md").write_text(
+            "---\nname: draft\ndescription: Draft skill\nlicense: Apache-2.0\n---\n\n"
+            "Read [absent](references/absent.md).\n",
+            encoding="utf-8",
+        )
+        (draft / "references/orphan.md").write_text("# Orphan\n", encoding="utf-8")
+        output = self.root / "dist"
+        self.assertEqual([], validate(self.root))
+        archives = build_packages(self.root, output)
+        self.assertEqual(["example-skill.zip"], [path.name for path in archives])
+        for archive_path in archives:
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertFalse(
+                    [name for name in archive.namelist() if name.startswith(".draft/")]
+                )
+        self.assertFalse((output / "SHA256SUMS").read_text(encoding="utf-8").count("draft"))
 
 
 if __name__ == "__main__":

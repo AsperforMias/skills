@@ -9,9 +9,9 @@ import zipfile
 from pathlib import Path
 
 try:
-    from scripts.validate import validate
+    from scripts.validate import hidden_segment, skill_entrypoints, validate
 except ModuleNotFoundError:  # Support `python scripts/package.py` from the clone root.
-    from validate import validate
+    from validate import hidden_segment, skill_entrypoints, validate
 
 
 # Fixed archive metadata: the same tree must produce the same bytes on Linux and Windows,
@@ -38,12 +38,21 @@ def build_packages(root, output):
     output.mkdir(parents=True, exist_ok=True)
     archives = []
     checksums = []
-    for entry in sorted(root.glob("*/SKILL.md")):
+    for entry in skill_entrypoints(root):
         package = entry.parent
         if output.is_relative_to(package):
             raise ValueError("Output must be outside skill directories")
-        files = sorted(path for path in package.rglob("*") if path.is_file())
-        if any(path.is_symlink() for path in package.rglob("*")):
+        # Hidden files and directories are editor and tooling artifacts: the validator
+        # ignores them, so the archive must not ship them either.
+        files = sorted(
+            path
+            for path in package.rglob("*")
+            if path.is_file() and not hidden_segment(path.relative_to(root))
+        )
+        if any(
+            path.is_symlink() and not hidden_segment(path.relative_to(root))
+            for path in package.rglob("*")
+        ):
             raise ValueError(f"{package.name}: distribution must not contain symlinks")
         archive_path = output / f"{package.name}.zip"
         with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
