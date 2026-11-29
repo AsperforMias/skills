@@ -9,7 +9,7 @@ from unittest import mock
 
 import yaml
 
-from scripts.validate import validate
+from scripts.validate import is_markdown, validate
 
 
 class PackageValidationTests(unittest.TestCase):
@@ -126,8 +126,10 @@ class PackageValidationTests(unittest.TestCase):
                 ui.write_text(yaml.safe_dump(config), encoding="utf-8")
                 self.assertTrue(validate(self.root))
 
-    def test_each_document_and_anchor_target_is_read_once(self):
-        # One scan for the whole repository: repeated links must not re-read the target.
+    def test_each_markdown_document_is_read_once(self):
+        # One scan for the whole repository: the document loop, the reachability walk and the
+        # explicit-anchor check share it, so every Markdown document — the entrypoint parsed
+        # for frontmatter and targeted twice by links included — is decoded exactly once.
         (self.skill / "references/details.md").write_text(
             '<a id="r-pc45-02"></a>\n\nText.\n\n<a id="r-pc45-03"></a>\n', encoding="utf-8"
         )
@@ -137,17 +139,26 @@ class PackageValidationTests(unittest.TestCase):
             "then [c](references/data.txt#exp-7) and [d](references/data.txt#exp-7).\n",
             reference="",
         )
-        reads = Counter()
-        original_read_text = Path.read_text
-
-        def counting_read_text(path, *args, **kwargs):
-            reads[path] += 1
-            return original_read_text(path, *args, **kwargs)
-
-        with mock.patch.object(Path, "read_text", counting_read_text):
+        # `wraps` cannot bind a patched class attribute, so autospec passes the path explicitly
+        # while side_effect keeps the real read.
+        with mock.patch.object(
+            Path, "read_text", autospec=True, side_effect=Path.read_text
+        ) as read_text:
             self.assertEqual([], validate(self.root))
-        self.assertEqual(1, reads[(self.skill / "references/details.md").resolve()])
-        self.assertEqual(1, reads[(self.skill / "references/data.txt").resolve()])
+        reads = Counter(
+            call.args[0] for call in read_text.call_args_list if is_markdown(call.args[0])
+        )
+        self.assertEqual(
+            sorted(
+                [
+                    (self.skill / "SKILL.md").resolve(),
+                    (self.skill / "references/details.md").resolve(),
+                ]
+            ),
+            sorted(reads),
+        )
+        for path, count in reads.items():
+            self.assertEqual(1, count, f"{path} was decoded {count} times")
 
     def test_unreferenced_file_is_reported(self):
         (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
