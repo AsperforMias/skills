@@ -3,11 +3,13 @@
 
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
-from scripts.validate import validate
+from scripts.validate import is_markdown, validate
 
 
 class PackageValidationTests(unittest.TestCase):
@@ -123,6 +125,40 @@ class PackageValidationTests(unittest.TestCase):
             with self.subTest(config=config):
                 ui.write_text(yaml.safe_dump(config), encoding="utf-8")
                 self.assertTrue(validate(self.root))
+
+    def test_each_markdown_document_is_read_once(self):
+        # One scan for the whole repository: the document loop, the reachability walk and the
+        # explicit-anchor check share it, so every Markdown document — the entrypoint parsed
+        # for frontmatter and targeted twice by links included — is decoded exactly once.
+        (self.skill / "references/details.md").write_text(
+            '<a id="r-pc45-02"></a>\n\nText.\n\n<a id="r-pc45-03"></a>\n', encoding="utf-8"
+        )
+        (self.skill / "references/data.txt").write_text('id="exp-7"\n', encoding="utf-8")
+        self.write_skill(
+            "Read [a](references/details.md#r-pc45-02) and [b](references/details.md#r-pc45-03), "
+            "then [c](references/data.txt#exp-7) and [d](references/data.txt#exp-7).\n",
+            reference="",
+        )
+        # `wraps` cannot bind a patched class attribute, so autospec passes the path explicitly
+        # while side_effect keeps the real read.
+        with mock.patch.object(
+            Path, "read_text", autospec=True, side_effect=Path.read_text
+        ) as read_text:
+            self.assertEqual([], validate(self.root))
+        reads = Counter(
+            call.args[0] for call in read_text.call_args_list if is_markdown(call.args[0])
+        )
+        self.assertEqual(
+            sorted(
+                [
+                    (self.skill / "SKILL.md").resolve(),
+                    (self.skill / "references/details.md").resolve(),
+                ]
+            ),
+            sorted(reads),
+        )
+        for path, count in reads.items():
+            self.assertEqual(1, count, f"{path} was decoded {count} times")
 
     def test_non_string_frontmatter_key_is_reported_without_crashing(self):
         # YAML parses `1: stray` into an int key. Comparing it against the allowed string

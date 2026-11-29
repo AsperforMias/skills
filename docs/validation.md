@@ -45,7 +45,7 @@
 
 实现边界：从 `SKILL.md` 出发沿 CommonMark 链接与图片做可达性遍历，目录链接落到 `index.md` 或 `SKILL.md`；隐藏文件与目录、`LICENSE`、`NOTICE`、`agents/openai.yaml` 不要求入链。
 
-同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它，且每个 Markdown 文档只读一次、只解析一次（`scanned_documents`），两边不会给出不同结论。由此确定的边界：
+同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它；整个仓库只扫描一次（`scanned_documents`），文档循环与可达性遍历共用这份结果，显式锚点检查也复用同一份已扫描文本（非 Markdown 目标按目标缓存，只读一次），各检查不会给出不同结论。由此确定的边界：
 
 - **只有可解析到文件的链接才算入链**。行内代码（`` `scripts/run.sh` ``）、围栏代码块里的命令、自动链接 `<references/d.md>`、以及只有定义没有被引用的引用式链接 `[d]: references/d.md` 都不算。脚本和资源必须写成 `[run.sh](scripts/run.sh)`。
 - **路径按目录项逐段匹配**，大小写不符单独报 `link case differs from on-disk name`，不再依赖文件系统：原先同一棵树在大小写不敏感盘上被判成孤儿、在 Linux 上报 `missing link target`。
