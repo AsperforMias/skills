@@ -3,7 +3,9 @@
 
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -123,6 +125,29 @@ class PackageValidationTests(unittest.TestCase):
             with self.subTest(config=config):
                 ui.write_text(yaml.safe_dump(config), encoding="utf-8")
                 self.assertTrue(validate(self.root))
+
+    def test_each_document_and_anchor_target_is_read_once(self):
+        # One scan for the whole repository: repeated links must not re-read the target.
+        (self.skill / "references/details.md").write_text(
+            '<a id="r-pc45-02"></a>\n\nText.\n\n<a id="r-pc45-03"></a>\n', encoding="utf-8"
+        )
+        (self.skill / "references/data.txt").write_text('id="exp-7"\n', encoding="utf-8")
+        self.write_skill(
+            "Read [a](references/details.md#r-pc45-02) and [b](references/details.md#r-pc45-03), "
+            "then [c](references/data.txt#exp-7) and [d](references/data.txt#exp-7).\n",
+            reference="",
+        )
+        reads = Counter()
+        original_read_text = Path.read_text
+
+        def counting_read_text(path, *args, **kwargs):
+            reads[path] += 1
+            return original_read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", counting_read_text):
+            self.assertEqual([], validate(self.root))
+        self.assertEqual(1, reads[(self.skill / "references/details.md").resolve()])
+        self.assertEqual(1, reads[(self.skill / "references/data.txt").resolve()])
 
     def test_unreferenced_file_is_reported(self):
         (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
