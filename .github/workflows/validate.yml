@@ -36,7 +36,16 @@ jobs:
         run: git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
       - name: Check pushed diff whitespace
         if: github.event_name == 'push'
-        run: git diff-tree -m --check --root -r HEAD
+        shell: bash
+        run: |
+          base="${{ github.event.before }}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            # New branch or force push: check the whole history reachable from HEAD.
+            git diff-tree -m --check --root -r HEAD
+          else
+            git diff --check "$base...HEAD"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: skills-${{ matrix.os }}-python-${{ matrix.python }}

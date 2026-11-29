@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+ZERO_SHA = "0" * 40
+
 
 def run_git(root, *args):
     return subprocess.run(
@@ -17,9 +19,35 @@ def run_git(root, *args):
     )
 
 
-def check_pushed_whitespace(root):
+def check_tip_whitespace(root):
+    """The retired check: it only compared HEAD with its parent."""
     return subprocess.run(
         ["git", "diff-tree", "-m", "--check", "--root", "-r", "HEAD"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+
+
+def commit_exists(root, revision):
+    return (
+        subprocess.run(
+            ["git", "cat-file", "-e", f"{revision}^{{commit}}"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        ).returncode
+        == 0
+    )
+
+
+def check_pushed_whitespace(root, base):
+    """Mirror the workflow: the whole pushed range, not just its tip commit."""
+    if not base or base == ZERO_SHA or not commit_exists(root, base):
+        # New branch or force push: check the whole history reachable from HEAD.
+        return check_tip_whitespace(root)
+    return subprocess.run(
+        ["git", "diff", "--check", f"{base}...HEAD"],
         cwd=root,
         capture_output=True,
         text=True,
@@ -44,13 +72,13 @@ class WorkflowWhitespaceTests(unittest.TestCase):
     def test_root_and_normal_commits_are_checked(self):
         root = self.create_repo()
         self.commit_file(root, "root.txt", "root   \n", "root")
-        result = check_pushed_whitespace(root)
+        result = check_pushed_whitespace(root, "")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("root.txt", result.stdout)
 
         self.commit_file(root, "root.txt", "root\n", "clean root")
         self.commit_file(root, "normal.txt", "normal   \n", "normal")
-        result = check_pushed_whitespace(root)
+        result = check_pushed_whitespace(root, "")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("normal.txt", result.stdout)
 
@@ -62,9 +90,31 @@ class WorkflowWhitespaceTests(unittest.TestCase):
         run_git(root, "checkout", "-")
         run_git(root, "merge", "--no-ff", "side", "-m", "merge")
 
-        result = check_pushed_whitespace(root)
+        result = check_pushed_whitespace(root, "")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("side.txt", result.stdout)
+
+    def test_whole_pushed_range_is_checked(self):
+        root = self.create_repo()
+        self.commit_file(root, "base.txt", "base\n", "base")
+        base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+        self.commit_file(root, "a.txt", "trailing   \n", "introduces whitespace")
+        self.commit_file(root, "b.txt", "b\n", "later commit")
+
+        # The tip commit is clean, so comparing HEAD with its parent saw nothing to report.
+        self.assertEqual(0, check_tip_whitespace(root).returncode)
+        result = check_pushed_whitespace(root, base)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("a.txt", result.stdout)
+
+    def test_new_branch_and_unknown_base_fall_back_to_the_whole_history(self):
+        root = self.create_repo()
+        self.commit_file(root, "root.txt", "root   \n", "root")
+        for base in ("", ZERO_SHA, "0123456789abcdef0123456789abcdef01234567"):
+            with self.subTest(base=base):
+                result = check_pushed_whitespace(root, base)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("root.txt", result.stdout)
 
 
 if __name__ == "__main__":
