@@ -45,7 +45,7 @@
 
 实现边界：从 `SKILL.md` 出发沿 CommonMark 链接与图片做可达性遍历，目录链接落到 `index.md` 或 `SKILL.md`；隐藏文件与目录、`LICENSE`、`NOTICE`、`agents/openai.yaml` 不要求入链。隐藏条目（任一路径段以 `.` 开头）既不要求入链，也不进入分发归档；这两件事是同一个决定，所以 `.DS_Store`、`references/.#details.md` 或 `.draft/` 既不阻断打包，也不会被静默打进 zip，隐藏目录也不算技能包。非隐藏文档链接到包内隐藏条目会报 `link target is a hidden entry and is not distributed`——文件在仓库里存在，但读者安装后照链走过去只有空路径，因此校验先于打包指出这个分发缺口。仓库根 `.github` 是文档扫描的唯一例外，且**只在第一层生效**：那里的协作文档照常检查链接。包内同名目录按隐藏处理——其文档不扫描、不打包，也不参与未引用判定，所以包里的 `.github/notes.md` 即便有坏链也不会阻断打包，更不会混进 zip。
 
-同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它，且每个 Markdown 文档只读一次、只解析一次（`scanned_documents`），两边不会给出不同结论。由此确定的边界：
+同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它；整个仓库只扫描一次（`scanned_documents`），文档循环与可达性遍历共用这份结果，显式锚点检查也复用同一份已扫描文本（非 Markdown 目标按目标缓存，只读一次），各检查不会给出不同结论。由此确定的边界：
 
 - **只有可解析到文件的链接才算入链**。行内代码（`` `scripts/run.sh` ``）、围栏代码块里的命令、自动链接 `<references/d.md>`、以及只有定义没有被引用的引用式链接 `[d]: references/d.md` 都不算。脚本和资源必须写成 `[run.sh](scripts/run.sh)`。
 - **路径按目录项逐段匹配**，大小写不符单独报 `link case differs from on-disk name`，不再依赖文件系统：原先同一棵树在大小写不敏感盘上被判成孤儿、在 Linux 上报 `missing link target`。
