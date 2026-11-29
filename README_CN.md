@@ -79,7 +79,7 @@ python -m ruff format --check scripts tests
 python scripts/validate.py
 python -m unittest discover -s tests -v
 python -m scripts.package --output-dir dist
-git diff --check "$(git merge-base origin/main HEAD)"..HEAD   # 已提交部分
+git diff --check origin/main...HEAD                           # 已提交部分
 git diff --cached --check                                     # 已暂存
 git diff --check                                              # 未暂存
 ```
