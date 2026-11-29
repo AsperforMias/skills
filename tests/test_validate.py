@@ -160,6 +160,21 @@ class PackageValidationTests(unittest.TestCase):
         for path, count in reads.items():
             self.assertEqual(1, count, f"{path} was decoded {count} times")
 
+    def test_non_string_frontmatter_key_is_reported_without_crashing(self):
+        # YAML parses `1: stray` into an int key. Comparing it against the allowed string
+        # keys raised TypeError past the validator's handler, dropping every other finding.
+        (self.skill / "SKILL.md").write_text(
+            "---\nname: sample-skill\ndescription: Use when testing a package.\n"
+            "license: Apache-2.0\n1: stray\n---\n\n" + self.REFERENCE,
+            encoding="utf-8",
+        )
+        (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
+        errors = validate(self.root)
+        self.assertIn("sample-skill/SKILL.md: unsupported frontmatter fields: 1", errors)
+        self.assertTrue(
+            any("unreferenced" in error and "unused.md" in error for error in errors), errors
+        )
+
     def test_unreferenced_file_is_reported(self):
         (self.skill / "references/unused.md").write_text("# Unused\n", encoding="utf-8")
         self.assertTrue(

@@ -270,9 +270,12 @@ def validate(root):
                     raise ValueError("frontmatter must be a mapping")
                 allowed = {"name", "description", "license", "allowed-tools", "metadata"}
                 if meta.keys() - allowed:
+                    # `str()` renders the parsed value, not the on-disk spelling: `true:` is
+                    # reported as `True` and `null:` as `None`. Mixed key types still sort and
+                    # join, which sorting or joining the raw keys would not be.
                     raise ValueError(
                         "unsupported frontmatter fields: "
-                        + ", ".join(sorted(meta.keys() - allowed))
+                        + ", ".join(sorted(map(str, meta.keys() - allowed)))
                     )
                 if meta.get("name") != package.name:
                     raise ValueError("skill name must match its directory")
