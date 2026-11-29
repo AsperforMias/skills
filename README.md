@@ -79,7 +79,9 @@ python -m ruff format --check scripts tests
 python scripts/validate.py
 python -m unittest discover -s tests -v
 python -m scripts.package --output-dir dist
-git diff --check
+git diff --check origin/main...HEAD                           # committed work
+git diff --cached --check                                     # staged
+git diff --check                                              # unstaged
 ```
 
 On Windows without activation, use `.venv\Scripts\python.exe` for subsequent Python commands. Checks cover package metadata, distribution files, fences, Markdown links, machine-path rejection, and explicit rule/experience index anchors. The package command builds and independently validates one zip per skill and writes `SHA256SUMS`. Checks do not execute workflows, verify remote URLs or prove agent behavior. CI runs the same gates on Linux and Windows with Python 3.11 and 3.14, uploads the validated packages, and checks the exact PR or pushed diff for whitespace errors. See [offline scenarios](docs/validation.md) for behavioral changes.

@@ -36,7 +36,7 @@
 - `python -m scripts.package --output-dir dist`：先校验源包，再为每个技能生成 zip、解压复验文件内容、独立校验、生成 `SHA256SUMS`；CI 在 Linux/Windows × Python 3.11/3.14 四个组合上传分发物，保留七天。禁止符号链接、路径逃逸和校验前生成部分产物。什么算一个技能包只在 `validate.py` 的 `skill_entrypoints` 定义一次，打包与校验共用它，因此隐藏技能目录（如 `.draft/`）不会被当成包打进 zip，包内隐藏条目也不进入归档。
 - skill-creator 自带 `quick_validate.py`：额外检查三份入口格式；它不验证行为。
 - 分发副本：将技能复制到独立临时根再校验，核对完整许可证，不依赖原工作台或 sibling 包。
-- `git diff --check`、固定来源摘要、协议 R ID 与 R-PC ID 对账，避免遗漏或改变历史验证日期。源文继承的 R-PC43/44/45 重号保留，但索引使用唯一后缀锚点并要求标题消歧。
+- `git diff --check origin/main...HEAD`、固定来源摘要、协议 R ID 与 R-PC ID 对账，避免遗漏或改变历史验证日期。源文继承的 R-PC43/44/45 重号保留，但索引使用唯一后缀锚点并要求标题消歧。
 - 英文 LICENSE 与官方文本归一化换行后逐字比较。Action 引用从对应官方仓库 tag 查询得到固定 commit。
 
 ## 未引用文件检查（2026-11-28）

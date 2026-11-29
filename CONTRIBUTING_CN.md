@@ -13,7 +13,7 @@
 ## 提交前
 
 1. 按 [README](README_CN.md) 准备 Python 环境。
-2. 运行 `python -m pip check`、`python -m ruff check scripts tests`、`python -m ruff format --check scripts tests`、`python scripts/validate.py`、`python -m unittest discover -s tests -v`、`python -m scripts.package --output-dir dist`、`git diff --check`。
+2. 运行 `python -m pip check`、`python -m ruff check scripts tests`、`python -m ruff format --check scripts tests`、`python scripts/validate.py`、`python -m unittest discover -s tests -v`、`python -m scripts.package --output-dir dist`、`git diff --check origin/main...HEAD`。最后一条检查将要推送的提交，而不是提交后空无一物的工作区；`origin/main` 不存在时它会直接报错失败，而不是悄悄比较空范围，因此先 fetch，或写明真实基线。未提交部分用 `git diff --cached --check`（已暂存）和 `git diff --check`（未暂存）。
 3. 行为变化复测[离线场景](docs/validation.md)，有独立上下文时使用独立评估者，只提供原始请求与夹具，不提供预期答案。不为测试指令而操作真实远端资源。
 4. PR 说明结果行为、证据、限制和来源；中英文社区文档同步，技能参考正文当前为中文。
 
