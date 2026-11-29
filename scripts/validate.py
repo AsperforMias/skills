@@ -177,9 +177,12 @@ def hidden_segment(relative, keep=frozenset()):
     Hidden files and directories (`.DS_Store`, `references/.#details.md`, `.draft/`) are
     editor and tooling artifacts. Inside a package they never enter a distribution archive
     and never count as unreferenced files, so an untracked `.DS_Store` cannot block
-    packaging. The only exception is `.github`, which holds collaborative documents; that
-    exception belongs to the repository-level scan alone and is passed in by
-    `markdown_documents`, never assumed here.
+    packaging.
+
+    `keep` matches at any depth, so a caller that means "only at the top" has to say so:
+    `markdown_documents` keeps `.github` for the repository root alone, and the archive
+    filter and the unreferenced check keep nothing, so a package's own `.github` stays
+    hidden.
     """
     return any(part.startswith(".") and part not in keep for part in Path(relative).parts)
 
@@ -201,13 +204,19 @@ def skill_entrypoints(root):
 def markdown_documents(root):
     """Every Markdown document the validator reads, hidden paths excluded.
 
-    `.github` is the sole exception, and only here: repository-level collaboration documents
-    live there, and their local links deserve the same check as every other document.
+    `.github` is the sole exception, and only as the first segment under the repository
+    root: those are the collaboration documents, and their local links deserve the same
+    check as every other document. The same name deeper in the tree, such as a package's
+    own `.github`, is a hidden directory like any other: a package ships what its
+    entrypoint references, so that copy is neither scanned nor distributed.
     """
     for path in root.rglob("*"):
         if not path.is_file() or not is_markdown(path):
             continue
-        if hidden_segment(path.relative_to(root), keep=REPOSITORY_VISIBLE_HIDDEN):
+        relative = path.relative_to(root)
+        first = relative.parts[0] if relative.parts else ""
+        keep = REPOSITORY_VISIBLE_HIDDEN if first in REPOSITORY_VISIBLE_HIDDEN else frozenset()
+        if hidden_segment(relative, keep=keep):
             continue
         yield path
 

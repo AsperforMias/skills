@@ -77,6 +77,35 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("link target is a hidden entry and is not distributed", str(caught.exception))
         self.assertFalse(list(output.glob("*.zip")))
 
+    def write_package_github_notes(self):
+        """A package-local `.github` holding a document with a broken link."""
+        (self.skill / ".github").mkdir()
+        (self.skill / ".github/notes.md").write_text(
+            "Read [g](../references/gone.md).\n", encoding="utf-8"
+        )
+
+    def test_package_github_directory_is_not_distributed(self):
+        # `.github` is kept for the repository root only. Inside a package it is a hidden
+        # directory like any other: its files must not enter the archive, and it must not be
+        # reported as unreferenced either. This pins both non-scanning call sites.
+        self.write_package_github_notes()
+        output = self.root / "dist"
+        archives = build_packages(self.root, output)
+        self.assertEqual(["example-skill.zip"], [path.name for path in archives])
+        with zipfile.ZipFile(archives[0]) as archive:
+            names = archive.namelist()
+        self.assertFalse([name for name in names if ".github" in name])
+        self.assertFalse([name for name in names if "notes.md" in name])
+        self.assertFalse(
+            any("unreferenced" in error and ".github" in error for error in validate(self.root))
+        )
+
+    def test_package_github_documents_are_not_scanned(self):
+        # The broken link inside the package-local `.github` is never read, because that
+        # directory is not part of the document scan. Pins the depth of the root exception.
+        self.write_package_github_notes()
+        self.assertEqual([], validate(self.root))
+
     def test_hidden_files_stay_out_of_the_archive(self):
         (self.skill / ".DS_Store").write_bytes(b"\x00\x01artifact")
         (self.skill / "references/.#details.md").write_bytes(b"lock file\n")

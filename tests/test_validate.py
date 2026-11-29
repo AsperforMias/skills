@@ -149,6 +149,16 @@ class PackageValidationTests(unittest.TestCase):
         )
         self.assertFalse(any("unreferenced" in error for error in errors))
 
+    def test_repository_github_documents_are_scanned(self):
+        # The root-level exception still holds: collaboration documents in the repository's
+        # own `.github` are read and their local links are checked.
+        (self.root / ".github").mkdir()
+        (self.root / ".github/notes.md").write_text("Read [g](docs/gone.md).\n", encoding="utf-8")
+        errors = validate(self.root)
+        self.assertTrue(
+            any(".github/notes.md: missing link target" in error for error in errors), errors
+        )
+
     def test_transitive_reference_is_not_unreferenced(self):
         (self.skill / "references/deep.md").write_text("# Deep\n", encoding="utf-8")
         (self.skill / "references/details.md").write_text(

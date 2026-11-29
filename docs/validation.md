@@ -43,7 +43,7 @@
 
 动机：安装后的 agent 只读入口能链接到的资源，包内无人引用的文件既随分发物一起分发，也会掩盖“文档声明了、包里没有”这类不同步缺陷。孤儿文件在结构上合法，旧校验器不会报错。
 
-实现边界：从 `SKILL.md` 出发沿 CommonMark 链接与图片做可达性遍历，目录链接落到 `index.md` 或 `SKILL.md`；隐藏文件与目录、`LICENSE`、`NOTICE`、`agents/openai.yaml` 不要求入链。隐藏条目（任一路径段以 `.` 开头）既不要求入链，也不进入分发归档；这两件事是同一个决定，所以 `.DS_Store`、`references/.#details.md` 或 `.draft/` 既不阻断打包，也不会被静默打进 zip，隐藏目录也不算技能包。非隐藏文档链接到包内隐藏条目会报 `link target is a hidden entry and is not distributed`——文件在仓库里存在，但读者安装后照链走过去只有空路径，因此校验先于打包指出这个分发缺口。仓库级文档扫描对 `.github` 有例外：该目录是隐藏路径，但其中放的是协作文档，仍参与链接检查；例外只属于仓库级扫描，包内同名目录依旧排除。
+实现边界：从 `SKILL.md` 出发沿 CommonMark 链接与图片做可达性遍历，目录链接落到 `index.md` 或 `SKILL.md`；隐藏文件与目录、`LICENSE`、`NOTICE`、`agents/openai.yaml` 不要求入链。隐藏条目（任一路径段以 `.` 开头）既不要求入链，也不进入分发归档；这两件事是同一个决定，所以 `.DS_Store`、`references/.#details.md` 或 `.draft/` 既不阻断打包，也不会被静默打进 zip，隐藏目录也不算技能包。非隐藏文档链接到包内隐藏条目会报 `link target is a hidden entry and is not distributed`——文件在仓库里存在，但读者安装后照链走过去只有空路径，因此校验先于打包指出这个分发缺口。仓库根 `.github` 是文档扫描的唯一例外，且**只在第一层生效**：那里的协作文档照常检查链接。包内同名目录按隐藏处理——其文档不扫描、不打包，也不参与未引用判定，所以包里的 `.github/notes.md` 即便有坏链也不会阻断打包，更不会混进 zip。
 
 同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它，且每个 Markdown 文档只读一次、只解析一次（`scanned_documents`），两边不会给出不同结论。由此确定的边界：
 
