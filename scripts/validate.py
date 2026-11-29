@@ -252,9 +252,12 @@ def validate(root):
                     raise ValueError("frontmatter must be a mapping")
                 allowed = {"name", "description", "license", "allowed-tools", "metadata"}
                 if meta.keys() - allowed:
+                    # YAML turns `1: stray` into an int key, so report the on-disk spelling
+                    # rather than sorting mixed types (which raises TypeError) or joining
+                    # non-strings (which raises TypeError too).
                     raise ValueError(
                         "unsupported frontmatter fields: "
-                        + ", ".join(sorted(meta.keys() - allowed))
+                        + ", ".join(sorted(map(str, meta.keys() - allowed)))
                     )
                 if meta.get("name") != package.name:
                     raise ValueError("skill name must match its directory")
