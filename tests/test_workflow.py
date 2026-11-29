@@ -145,6 +145,19 @@ class WorkflowWhitespaceTests(unittest.TestCase):
                 self.assertIn("a.txt", result.stdout)
 
 
+class CheckoutDefinitionTests(unittest.TestCase):
+    def test_checkout_defaults_to_the_merge_ref_without_a_ref_override(self):
+        # Without `ref`, `pull_request` events check out refs/pull/<n>/merge: the result of
+        # merging the PR into the base, which is what a required check must cover. A `push`
+        # event still checks out github.sha. fetch-depth stays 0 for the range checks.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["validate"]["steps"]
+        step = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
+        self.assertNotIn("ref", step)
+        self.assertNotIn("ref", step["with"])
+        self.assertEqual(0, step["with"]["fetch-depth"])
+
+
 class PushStepDefinitionTests(unittest.TestCase):
     """Read the workflow itself, so a regression cannot hide behind a copied shell script."""
 
