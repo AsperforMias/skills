@@ -209,6 +209,45 @@ class PackageValidationTests(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertTrue("codec" in errors[0])
 
+    def test_backslash_separator_is_rejected_on_every_platform(self):
+        # Windows would resolve this; POSIX would not. One verdict everywhere, or the
+        # same tree passes one CI leg and fails the other.
+        self.write_skill("Read [details](references\\details.md).\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("backslash separator" in errors[0])
+
+    def test_undecodable_license_is_reported_without_crashing(self):
+        (self.skill / "LICENSE").write_bytes(b"Apache License\n\xe9 2.0\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
+    def test_undecodable_root_license_is_reported_without_crashing(self):
+        (self.root / "LICENSE").write_bytes(b"\xe9\n")
+        errors = validate(self.root)
+        self.assertEqual(1, len(errors))
+        self.assertTrue("codec" in errors[0])
+
+    def test_dangling_symlink_is_a_missing_target(self):
+        dangling = self.skill / "references/gone.md"
+        try:
+            dangling.symlink_to(self.skill / "references/absent.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are unavailable here")
+        self.write_skill("Read [gone](references/gone.md).\n", reference="")
+        self.assertTrue(
+            any(
+                "missing link target" in error and "gone.md" in error
+                for error in validate(self.root)
+            )
+        )
+
+    def test_missing_root_directory_is_reported_without_crashing(self):
+        errors = validate(self.root / "absent")
+        self.assertEqual(1, len(errors))
+        self.assertTrue("not a directory" in errors[0])
+
     def test_undecodable_entrypoint_skips_reachability(self):
         (self.skill / "SKILL.md").write_bytes(b"---\nname: sample-skill\n---\n\n# caf\xe9\n")
         errors = validate(self.root)
