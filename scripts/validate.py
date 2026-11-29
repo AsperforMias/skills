@@ -22,6 +22,11 @@ REQUIRED_DISTRIBUTION_FILES = ("LICENSE", "NOTICE")
 OPTIONAL_UI_FILE = "agents/openai.yaml"
 UNREFERENCED_ALLOWED = frozenset({*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE})
 
+# Repository-level documents live in `.github` too. That directory is hidden on disk, so the
+# scan keeps it in view; inside a package the same name stays excluded, because a package
+# ships what its entrypoint references and nothing else.
+REPOSITORY_VISIBLE_HIDDEN = frozenset({".github"})
+
 # Outcomes of resolving one Markdown destination. Both the link loop and the reachability
 # walk go through resolve_link, so they cannot drift apart.
 REMOTE = "remote"
@@ -166,14 +171,17 @@ def is_markdown(path):
     return path.suffix.lower() == ".md"
 
 
-def hidden_segment(relative):
-    """True when any segment of a package-relative path is a hidden entry.
+def hidden_segment(relative, keep=frozenset()):
+    """True when any segment of a path is hidden, unless that segment is in keep.
 
     Hidden files and directories (`.DS_Store`, `references/.#details.md`, `.draft/`) are
-    editor and tooling artifacts. They never enter a distribution archive and never count
-    as unreferenced files, so an untracked `.DS_Store` cannot block packaging.
+    editor and tooling artifacts. Inside a package they never enter a distribution archive
+    and never count as unreferenced files, so an untracked `.DS_Store` cannot block
+    packaging. The only exception is `.github`, which holds collaborative documents; that
+    exception belongs to the repository-level scan alone and is passed in by
+    `markdown_documents`, never assumed here.
     """
-    return any(part.startswith(".") for part in Path(relative).parts)
+    return any(part.startswith(".") and part not in keep for part in Path(relative).parts)
 
 
 def skill_entrypoints(root):
@@ -191,12 +199,15 @@ def skill_entrypoints(root):
 
 
 def markdown_documents(root):
-    """Every Markdown document the validator reads, hidden paths excluded."""
+    """Every Markdown document the validator reads, hidden paths excluded.
+
+    `.github` is the sole exception, and only here: repository-level collaboration documents
+    live there, and their local links deserve the same check as every other document.
+    """
     for path in root.rglob("*"):
         if not path.is_file() or not is_markdown(path):
             continue
-        relative = path.relative_to(root)
-        if any(part.startswith(".") and part != ".github" for part in relative.parts):
+        if hidden_segment(path.relative_to(root), keep=REPOSITORY_VISIBLE_HIDDEN):
             continue
         yield path
 
@@ -397,6 +408,21 @@ def validate(root):
                         f"{relative}: link case differs from on-disk name: {destination} "
                         f"(disk: {link.mismatch})"
                     )
+                if (
+                    package is not None
+                    and link.target is not None
+                    and link.target.is_relative_to(package)
+                    and hidden_segment(link.target.relative_to(package))
+                ):
+                    # The file is in the tree but never in the archive, so a reader of the
+                    # installed package would follow this link into nothing. Report the
+                    # distribution gap here instead of letting the archive build fail on a
+                    # missing target that is in fact present.
+                    errors.append(
+                        f"{relative}: link target is a hidden entry and is not distributed: "
+                        f"{destination}"
+                    )
+                    continue
                 fragment = urlsplit(destination).fragment
                 if re.fullmatch(r"(?:exp-\d+|r-pc\d+(?:-\d+)?)", fragment):
                     try:

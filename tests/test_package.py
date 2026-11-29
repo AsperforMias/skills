@@ -56,6 +56,27 @@ class DistributionTests(unittest.TestCase):
             build_packages(self.root, output)
         self.assertFalse(list(output.glob("*.zip")))
 
+    def test_link_to_hidden_entry_prevents_distribution(self):
+        # A link into a hidden directory resolves on disk but not in the archive. The build
+        # must refuse at the source, not fail later with a misleading missing-target message.
+        (self.skill / "references/.internal").mkdir()
+        (self.skill / "references/.internal/guide.md").write_text("# Guide\n", encoding="utf-8")
+        (self.skill / "SKILL.md").write_text(
+            "---\nname: example-skill\ndescription: Example skill\nlicense: Apache-2.0\n---\n"
+            "\nRead [guide](references/.internal/guide.md).\n",
+            encoding="utf-8",
+        )
+        (self.skill / "references/example.md").unlink()
+        output = self.root / "dist"
+        with self.assertRaises(ValueError) as caught:
+            build_packages(self.root, output)
+        self.assertTrue(
+            str(caught.exception).startswith("Invalid source packages"),
+            f"unexpected message: {caught.exception}",
+        )
+        self.assertIn("link target is a hidden entry and is not distributed", str(caught.exception))
+        self.assertFalse(list(output.glob("*.zip")))
+
     def test_hidden_files_stay_out_of_the_archive(self):
         (self.skill / ".DS_Store").write_bytes(b"\x00\x01artifact")
         (self.skill / "references/.#details.md").write_bytes(b"lock file\n")

@@ -134,6 +134,21 @@ class PackageValidationTests(unittest.TestCase):
             any("unreferenced" in error and "unused.md" in error for error in validate(self.root))
         )
 
+    def test_link_to_hidden_entry_is_reported(self):
+        # The target exists, so the archive build used to fail with "missing link target"
+        # for a file that is present: the real defect is that hidden entries are never
+        # distributed. Report that here, before packaging.
+        (self.skill / "references/.internal").mkdir()
+        (self.skill / "references/.internal/guide.md").write_text("# Guide\n", encoding="utf-8")
+        self.write_skill("Read [guide](references/.internal/guide.md).\n", reference=self.REFERENCE)
+        errors = validate(self.root)
+        self.assertIn(
+            "sample-skill/SKILL.md: link target is a hidden entry and is not distributed: "
+            "references/.internal/guide.md",
+            errors,
+        )
+        self.assertFalse(any("unreferenced" in error for error in errors))
+
     def test_transitive_reference_is_not_unreferenced(self):
         (self.skill / "references/deep.md").write_text("# Deep\n", encoding="utf-8")
         (self.skill / "references/details.md").write_text(
