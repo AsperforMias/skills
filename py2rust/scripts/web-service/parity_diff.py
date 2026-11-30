@@ -199,8 +199,8 @@ def main() -> int:
     out = Path(sys.argv[1])
     py_files = sorted(out.glob("*.py.txt"))
     if not py_files:
+        # 继续往下逐 case 报缺失；每个已定义 case 都会计入 A，退出码仍为非 0。
         print("ERROR: 未找到任何 *.py.txt 原始响应", file=sys.stderr)
-        return 1
 
     cases = load_cases()
     if not cases:
@@ -217,8 +217,14 @@ def main() -> int:
     for name in sorted((py_names | rs_names) - defined):
         print(f"| {name} | - | - | - | 有响应但缺少 case 定义 |")
         total_a += 1
-    for name in sorted(rs_names - py_names):
+    for name in sorted((rs_names - py_names) & defined):
         print(f"| {name} | - | - | - | 缺少 Python 响应 |")
+        total_a += 1
+    for name in sorted((py_names - rs_names) & defined):
+        print(f"| {name} | - | - | - | 缺少 Rust 响应 |")
+        total_a += 1
+    for name in sorted(defined - py_names - rs_names):
+        print(f"| {name} | - | - | - | 缺少响应 |")
         total_a += 1
     for name in sorted(py_names & rs_names):
         py_file = out / f"{name}.py.txt"
