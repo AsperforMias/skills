@@ -15,6 +15,12 @@
 - Describe the current manifest fields and drop the references to a private workbench (#22).
 - State the enforced `main-protection` ruleset in its own paragraph (#23).
 - Record that private vulnerability reporting is enabled (#24).
+- Store archive members instead of deflating them and order them by the case-sensitive POSIX path, so every CI matrix leg builds byte-identical archives, and compare their `SHA256SUMS` in a summary job (#25).
+- Check a pull request on the result of merging it into its base instead of on its head alone (#26).
+- Run the workflow for pushes to `main` only, so an update to a pull request runs the matrix once (#27).
+- Mark three superseded facts in the apache-dubbo-go profile with the upstream commits that changed them, and record the serial Integration Test port collision as CI flakiness (#29).
+- Report an entrypoint whose case differs from `SKILL.md` on every platform, instead of skipping its frontmatter checks or reporting a missing entrypoint (#30).
+- Report a missing dependency of the archive builder by its own name instead of `No module named 'validate'` (#31).
 
 ## v0.1.2 - 2026-11-29
 
