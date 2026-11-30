@@ -71,7 +71,7 @@ docker run --rm \
 | 工具 | 检查 |
 |---|---|
 | `preflight.py --strict` | 路由接线（两种注册写法）、CTE 含 WITH 但缺主体 SELECT、case 重名 / 路径格式 / `ignore_fields` 前缀 / 与基线集合一致 |
-| `schema_lint.py check` | 列类型快照 vs repo 层 `try_get::<T>` / `let x: T = row.try_get(...)` / `query_scalar`；`Option<T>` 剥包装后核对；仅当 `query_scalar` 的 SQL 最外层 SELECT 表达式就是 `COUNT(*)` 时才要求 `i64` |
+| `schema_lint.py check` | 列类型快照 vs repo 层 `try_get::<T>` / `let x: T = row.try_get(...)` / `query_scalar`；`Option<T>` 剥包装、去掉模块路径（`chrono::`、`sqlx::types::` 等）后核对，chrono 与 time 两套类型都认，`Json<T>` 对应 json / jsonb；仅当 `query_scalar` 的 SQL 最外层 SELECT 表达式就是 `COUNT(*)` 时才要求 `i64` |
 | `export_contract.py diff` | Python Pydantic 模型字段声明序 vs Rust 同名 struct；只作信息性报告，两侧命名与裁剪本就允许不同 |
 | `lint_structure.sh` | R6（`mod.rs` 无逻辑）/ R7（单文件行数）/ R9（文件头三行）判定 + R1/R2/R3/R4/R5 计数 |
 
