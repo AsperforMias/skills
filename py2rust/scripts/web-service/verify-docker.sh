@@ -27,6 +27,17 @@ PROJECT_ROOT=${FSC_RS_ROOT:?请设置 FSC_RS_ROOT 指向 Rust 项目根}
 PROJECT_WIN=$(cd "$PROJECT_ROOT" && { pwd -W 2>/dev/null || pwd; })
 CARGO_HOME_IN=${FSC_CARGO_HOME_IN:-/usr/local/cargo}
 RUSTUP_HOME_IN=${FSC_RUSTUP_HOME_IN:-/usr/local/rustup}
+# 只缓存下载目录（registry / git），工具链始终来自镜像：命名卷只在首次为空时从镜像填充，
+# 挂在 CARGO_HOME / RUSTUP_HOME 上会让之后换的镜像继续用卷里的旧工具链。
+CACHE_VOL_ARGS=(
+  -v "${FSC_CARGO_REGISTRY_VOLUME:-rs-mig-cargo-registry}:${CARGO_HOME_IN}/registry"
+  -v "${FSC_CARGO_GIT_VOLUME:-rs-mig-cargo-git}:${CARGO_HOME_IN}/git"
+)
+# 显式设置 FSC_RUSTUP_VOLUME 才缓存 rustup（省去每次 target add 的下载）；该卷固定首次填充时的
+# 工具链，换镜像版本时要换卷名或删卷。
+if [ -n "${FSC_RUSTUP_VOLUME:-}" ]; then
+  CACHE_VOL_ARGS+=(-v "${FSC_RUSTUP_VOLUME}:${RUSTUP_HOME_IN}")
+fi
 
 # 可选构建前钩子：某些环境需要额外清理，由使用者显式设置（默认不做任何删除）。
 if [ -n "${FSC_PRE_BUILD_HOOK:-}" ]; then
@@ -116,8 +127,7 @@ set +e
 MSYS_NO_PATHCONV=1 docker run --rm \
   -v "${PROJECT_WIN}:/project" \
   -v "${ENV_FILE}:/tmp/app.env:ro" \
-  -v "${FSC_CARGO_VOLUME:-rs-mig-cargo-home}:${CARGO_HOME_IN}" \
-  -v "${FSC_RUSTUP_VOLUME:-rs-mig-rustup-home}:${RUSTUP_HOME_IN}" \
+  "${CACHE_VOL_ARGS[@]}" \
   ${TARGET_VOL_ARGS[@]+"${TARGET_VOL_ARGS[@]}"} \
   -w /project \
   --add-host=host.docker.internal:host-gateway \

@@ -24,6 +24,8 @@
 | `FSC_RUST_TARGET` | 否 | 交叉编译目标，默认 `x86_64-unknown-linux-musl` |
 | `FSC_PORT` | 否 | `serve` 监听端口，默认 18080（并行会话错开） |
 | `FSC_CARGO_HOME_IN` / `FSC_RUSTUP_HOME_IN` | 容器脚本 | 镜像内 `CARGO_HOME` / `RUSTUP_HOME`，默认 `/usr/local/cargo` / `/usr/local/rustup` |
+| `FSC_CARGO_REGISTRY_VOLUME` / `FSC_CARGO_GIT_VOLUME` | 否 | cargo 下载缓存卷，挂到 `CARGO_HOME` 下的 `registry` / `git`，默认 `rs-mig-cargo-registry` / `rs-mig-cargo-git` |
+| `FSC_RUSTUP_VOLUME` | 否 | 设置后才把该卷挂到 `RUSTUP_HOME`；卷会固定首次填充时的工具链，换镜像版本时换卷 |
 | `FSC_TEST_MAP` | 否 | 域 → 测试套映射 JSON，供 `select_tests.py` 使用 |
 | `FSC_MAX_LINES` / `FSC_EXEMPT` | 否 | 结构检查的行数上限 / 已登记豁免 |
 | `FSC_MIN_FREE_GB` | 否 | 构建前磁盘水位守卫（默认 25GB，设 `0` 关闭） |
