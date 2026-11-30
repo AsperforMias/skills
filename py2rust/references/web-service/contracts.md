@@ -70,7 +70,7 @@ with TestClient(app, raise_server_exceptions=False) as client:
 - `name` 全局唯一（重名会让响应文件互相覆盖）。
 - `path` 以 `/` 开头；`query` 里的非 ASCII 字符要 percent-encode。
 - `ignore_fields` 用 payload 相对路径，**不带 `body.` 前缀**；`*` 通配数组元素。
-- 带 `body` 的 case 由 `parity.sh` 按 `content-type` 发送：JSON 直接发，multipart 由 `parity_multipart.py` 生成边界与二进制体（文件上传类接口的鉴权层对照常用它）。
+- 带 `body` 的 case 由 `parity.sh` 按 `content-type` 发送：JSON 直接发，multipart 由 `parity_multipart.py` 生成边界与二进制体（文件上传类接口的鉴权层对照常用它）。multipart case **不要**在 `headers` 里声明 `Content-Type`——两侧客户端都会忽略它并改用生成的 boundary，只打印 WARN。
 - `headers` 会原样透传给两侧；token 值写 `${ENV_NAME}` 或 `env:ENV_NAME`，由环境变量解析，不提交明文凭据。
 - 覆盖 200 / 400 / 401 / 404 / 500 各分支，以及分页边界、空结果、非法枚举、无 token。
 - 只用幂等只读请求；写接口的鉴权层对照可用「无 token → 401」，不会真写库。

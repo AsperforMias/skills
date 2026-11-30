@@ -8,6 +8,7 @@
 
 - 为 `py2rust` 增加可选的 FastAPI / SQLAlchemy → axum / sqlx 专档：500 边界预修门禁、夹具隔离 golden、静态预检、离线 parity、产物对照与 CI/CD 工具链。专档服从核心证据与门禁，不扩大写库、部署或 review 权限。
 - 修正专档工具链的评审问题：状态码与响应头校验、bool 与数值/数组排列的分类、case 级数组归一化、headers 与环境变量透传、非 GET 显式 opt-in、`testclient` 项目 hook、schema 类型映射、选测回退、ZIP 重名条目、容器 `CARGO_HOME` 与 MIT 声明。
+- `verify_artifacts.py` 默认对未登记的浮点差异判失败；`parity_diff.py` 在仍有未分类顺序差异时返回非 0；multipart 请求两侧都不再发送 case 声明的 `Content-Type`；`schema_lint.py` 只把最外层 `SELECT COUNT(*)` 判为计数。
 
 ## v0.1.3 - 2026-11-30
 

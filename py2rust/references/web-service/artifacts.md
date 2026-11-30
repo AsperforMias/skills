@@ -17,12 +17,14 @@
 
 ## 2. xlsx：逐格对照
 
-判据：两侧文件都能被同一 reader 打开，单元格矩阵逐格一致（字符串 / 整数 / 日期 / 布尔按值比，浮点按容差）。
+判据：两侧文件都能被同一 reader 打开，单元格矩阵逐格一致（字符串 / 整数 / 日期 / 布尔按值比；浮点默认要求逐格相等，只有显式登记 `rel_tol` 才允许容差内差异）。
 
 ```python
 # 比对脚本的核心（scripts/verify_artifacts.py xlsx）
 import math
 from openpyxl import load_workbook
+
+REL_TOL = 0.0  # 默认必须相等；只有登记过容差才改成 > 0
 
 a = list(load_workbook(py_path, data_only=True).active.iter_rows(values_only=True))
 b = list(load_workbook(rs_path, data_only=True).active.iter_rows(values_only=True))
@@ -31,7 +33,7 @@ for r, (ra, rb) in enumerate(zip(a, b), 1):
     assert len(ra) == len(rb), f"({r}) 列数 {len(ra)} != {len(rb)}"
     for c, (x, y) in enumerate(zip(ra, rb), 1):
         if isinstance(x, float) and isinstance(y, float):
-            if not math.isclose(x, y, rel_tol=1e-15):
+            if not math.isclose(x, y, rel_tol=REL_TOL, abs_tol=0.0):
                 raise AssertionError(f"({r},{c}) {x} != {y}")
         elif x != y:
             raise AssertionError(f"({r},{c}) {x!r} != {y!r}")
@@ -40,7 +42,7 @@ for r, (ra, rb) in enumerate(zip(a, b), 1):
 要点：
 
 - 每个赛项 / 每种报表都要有 case；覆盖空结果、单行、多行、含中文、含浮点、含弃赛 / 过滤行。
-- 浮点用 `math.isclose(rel_tol=1e-15)` 并**单独统计 `ulp=N`**，让「精度损失」成为可见证据而不是被容差悄悄吞掉；容差内也不是「可以换成任意不同值」，契约值仍以 Python 参考值为准。
+- 浮点默认**精确比较**，任何 `ulp` 差都判 FAIL 并打出格子坐标与 `ulp=N`。确有二进制表示差需要放行时，用 `--rel-tol` 显式登记；放行项会被单独计数并在总结里列出，不能当作「值一致」，契约值仍以 Python 参考值为准。
 - **过滤条件差异**是常见契约怪癖：分页列表可能排除弃赛行，导出接口不排除。两侧要分别记 SQL 布尔参数，不能因为「都是同一个报表」就复用一份查询。
 - 日期、数字格式（千分位、百分比）要按**单元格值 + 显示格式**分别确认，别只看值。
 

@@ -67,7 +67,105 @@ RE_LET = re.compile(
     r"let\s+\w+\s*:\s*([A-Za-z0-9_:<>, ]+?)\s*=\s*\w+\.(?:try_get|get)\s*\(\s*\"([a-z_][a-z0-9_]*)\""
 )
 RE_SCALAR = re.compile(r"let\s+\w+\s*:\s*([A-Za-z0-9_:<>, ]+?)\s*=\s*sqlx::query_scalar")
-RE_COUNT = re.compile(r"COUNT\s*\(\s*\*\s*\)", re.I)
+RE_TOP_COUNT = re.compile(r"COUNT\s*\(\s*\*\s*\)", re.I)
+RE_SELECT_TAIL_ALIAS = re.compile(r"\s+AS\s+[A-Za-z_][A-Za-z0-9_]*\s*$", re.I)
+
+
+def first_string_literal(text: str, pos: int) -> str | None:
+    """从 pos 起取 Rust 第一个字符串字面量（普通 / r"..." / r#"..."#）。
+
+    遇到 `;` 或 `)` 说明这次 query_scalar 的参数不是字面量 SQL，返回 None。
+    """
+    n = len(text)
+    i = pos
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            i += 1
+            buf = []
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    buf.append(text[i:i + 2])
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    return "".join(buf)
+                buf.append(text[i])
+                i += 1
+            return "".join(buf)
+        if ch == "r" and i + 1 < n and text[i + 1] in '"#':
+            j = i + 1
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                end = text.find('"' + "#" * hashes, j + 1)
+                return text[j + 1:] if end == -1 else text[j + 1:end]
+        if ch in ";)]":
+            return None
+        i += 1
+    return None
+
+
+def strip_sql_comments(sql: str) -> str:
+    """去掉 `--` 行注释与 `/* */` 块注释，跳过单引号字符串。"""
+    out = []
+    i, n = 0, len(sql)
+    while i < n:
+        if sql.startswith("--", i):
+            j = sql.find("\n", i)
+            i = n if j == -1 else j
+        elif sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            i = n if j == -1 else j + 2
+        elif sql[i] == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j])
+            i = j
+        else:
+            out.append(sql[i])
+            i += 1
+    return "".join(out)
+
+
+def is_top_level_count(sql: str | None) -> bool:
+    """最外层 SELECT 的返回表达式是否就是 `COUNT(*)`（子查询里的 COUNT 不算）。"""
+    if not sql:
+        return False
+    s = strip_sql_comments(sql)
+    m = re.search(r"\bSELECT\b", s, re.I)
+    if not m:
+        return False
+    depth, i, n = 0, m.end(), len(s)
+    while i < n:
+        ch = s[i]
+        if ch in "'\"":
+            j = s.find(ch, i + 1)
+            i = n if j == -1 else j + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and (ch == ";" or re.match(r"\bFROM\b", s[i:], re.I)):
+            break
+        i += 1
+    expr = s[m.end():i].strip()
+    expr = RE_SELECT_TAIL_ALIAS.sub("", expr)
+    while expr.startswith("(") and expr.endswith(")"):
+        expr = expr[1:-1].strip()
+    return bool(RE_TOP_COUNT.fullmatch(expr))
 
 
 def allowed_types(column: dict) -> set[str]:
@@ -137,7 +235,12 @@ def load_snapshot() -> list[dict]:
 def collect_sites() -> list[dict]:
     sites = []
     for p in sorted(REPO.rglob("*.rs")):
-        lines = p.read_text(encoding="utf-8").splitlines()
+        text = p.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        starts, acc = [], 0
+        for ln in text.splitlines(keepends=True):
+            starts.append(acc)
+            acc += len(ln)
         for lineno, line in enumerate(lines, 1):
             for m in RE_TURBO.finditer(line):
                 sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
@@ -146,13 +249,9 @@ def collect_sites() -> list[dict]:
                 sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
                               "rust": norm_type(m.group(1)), "column": m.group(2), "form": "let"})
             for m in RE_SCALAR.finditer(line):
-                window = "\n".join(lines[lineno - 1:lineno + 3])
-                tail = window[m.start():]
-                # 只看到本次 query_scalar 的 SQL 参数，避免把下一条 query 的 COUNT(*) 算进来。
-                nxt = tail.find("query_scalar", m.end() - m.start())
-                if nxt != -1:
-                    tail = tail[:nxt]
-                column = "count(*)" if RE_COUNT.search(tail) else ""
+                # 只看这次 query_scalar 调用的 SQL 字面量；非字面量 SQL 归为 unknown。
+                sql = first_string_literal(text, starts[lineno - 1] + m.end())
+                column = "count(*)" if is_top_level_count(sql) else ""
                 sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
                               "rust": norm_type(m.group(1)), "column": column, "form": "query_scalar"})
     return sites

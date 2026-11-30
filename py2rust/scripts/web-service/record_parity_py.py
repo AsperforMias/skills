@@ -336,8 +336,11 @@ def cmd_testclient(args) -> int:
                                 f.get("content_type") or "application/octet-stream",
                             )
                         }
-                    headers = {k: v for k, v in headers.items()
-                               if k.lower() != "content-type"}
+                    if any(k.lower() == "content-type" for k in headers):
+                        print(f"  WARN {name} 是 multipart case，忽略声明的 Content-Type"
+                              "（boundary 由客户端生成）", file=sys.stderr)
+                        headers = {k: v for k, v in headers.items()
+                                   if k.lower() != "content-type"}
                 elif c.get("content_type"):
                     kwargs["content"] = b""
                     headers.setdefault("content-type", c["content_type"])

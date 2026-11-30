@@ -77,11 +77,11 @@ for case_file in "$CASES"/*.json "$CASES"/*/*.json; do
   # 域归档后顶层可能无 .json：glob 不展开时为字面量路径，跳过。
   [ -f "$case_file" ] || continue
   # 用 `|` 分隔，避免 case 里空 query 被 read 的空白分词吞掉导致字段错位（假 404）。
-  IFS='|' read -r name query expected path method body <<< "$("$PY" -c '
+  IFS='|' read -r name query expected path method body mp <<< "$("$PY" -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     d = json.load(f)
-print("|".join([d["name"], d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else "")]))
+print("|".join([d["name"], d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else ""), "1" if d.get("multipart") else ""]))
 ' "$case_file")"
   if [ -z "$expected" ]; then
     echo "ERROR: case $name 缺少 expected_status" >&2
@@ -101,10 +101,14 @@ print("|".join([d["name"], d.get("query") or "", "" if d.get("expected_status") 
   header_args=()
   has_ct=0
   while IFS=$'\x1f' read -r hk hv; do
+    if [ "$(printf '%s' "$hk" | tr 'A-Z' 'a-z')" = "content-type" ]; then
+      has_ct=1
+      if [ "$mp" = "1" ]; then
+        echo "  WARN: $name 是 multipart case，忽略 case 声明的 Content-Type（boundary 由脚本生成）" >&2
+        continue
+      fi
+    fi
     header_args+=(-H "$hk: $hv")
-    case "$(printf '%s' "$hk" | tr 'A-Z' 'a-z')" in
-      content-type) has_ct=1 ;;
-    esac
   done < <("$PY" -c '
 import json, os, re, sys
 with open(sys.argv[1], encoding="utf-8") as f:
@@ -123,7 +127,7 @@ for k, v in (d.get("headers") or {}).items():
 ' "$case_file")
   ct="$("$PY" "$ROOT/scripts/parity_multipart.py" "$case_file" "$OUT/${name}.body" 2>/dev/null || true)"
   if [ -n "$ct" ]; then
-    [ "$has_ct" = 1 ] || method_args+=(-H "content-type: $ct")
+    method_args+=(-H "content-type: $ct")
     method_args+=(--data-binary "@$OUT/${name}.body")
   elif [ -n "$body" ] && [ "$body" != '""' ]; then
     [ "$has_ct" = 1 ] || method_args+=(-H "content-type: application/json")

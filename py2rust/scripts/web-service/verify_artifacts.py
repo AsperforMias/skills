@@ -32,7 +32,7 @@ def cmp_xlsx(py_path: Path, rs_path: Path, rel_tol: float) -> int:
         return 1
 
     failed = 0
-    ulp_hits: list[tuple[str, int, int, int]] = []
+    tolerated: list[tuple[str, int, int, int]] = []
     for name in names_a:
         rows_a = list(wa[name].iter_rows(values_only=True))
         rows_b = list(wb[name].iter_rows(values_only=True))
@@ -48,23 +48,28 @@ def cmp_xlsx(py_path: Path, rs_path: Path, rel_tol: float) -> int:
             for c, (x, y) in enumerate(zip(ra, rb), 1):
                 if isinstance(x, float) and isinstance(y, float):
                     ulp = _ulp_diff(x, y)
-                    if ulp:
-                        ulp_hits.append((name, r, c, ulp))
                     if not math.isclose(x, y, rel_tol=rel_tol, abs_tol=0.0):
                         print(f"FAIL [{name}] ({r},{c}) 浮点 {x!r} != {y!r} (ulp={ulp})")
                         failed += 1
+                    elif ulp:
+                        # 仅因显式 --rel-tol 才放行：这是登记的容差，不是「值一致」。
+                        tolerated.append((name, r, c, ulp))
                 elif x != y:
                     print(f"FAIL [{name}] ({r},{c}) {x!r} != {y!r}")
                     failed += 1
                     if failed > 20:
                         print("... 差异过多，只打印前 20 条")
                         return 1
-    if ulp_hits:
-        print(f"NOTE ULP 差 {len(ulp_hits)} 处（已在 rel_tol={rel_tol} 内容差内）: "
-              f"{ulp_hits[:5]}")
+    if tolerated:
+        print(f"NOTE 容差内差异 {len(tolerated)} 处（rel_tol={rel_tol} 为显式登记，"
+              f"仍不等价于 Python 参考值）: {tolerated[:5]}")
     if failed:
         return 1
-    print(f"OK xlsx 逐格一致（{len(names_a)} 个 sheet，rel_tol={rel_tol}）")
+    if tolerated:
+        print(f"OK xlsx 在显式容差 rel_tol={rel_tol} 内通过（{len(names_a)} 个 sheet，"
+              f"{len(tolerated)} 处浮点差异需人工核对）")
+    else:
+        print(f"OK xlsx 逐格一致（{len(names_a)} 个 sheet，精确比较）")
     return 0
 
 
@@ -116,7 +121,8 @@ def main() -> int:
     q = sub.add_parser("xlsx", help="逐格对照（需要 openpyxl）")
     q.add_argument("python_file", type=Path)
     q.add_argument("rust_file", type=Path)
-    q.add_argument("--rel-tol", type=float, default=1e-15)
+    q.add_argument("--rel-tol", type=float, default=0.0,
+                   help="浮点相对容差；默认 0（必须逐格相等）。显式传入才视为已登记的放行")
 
     q = sub.add_parser("zip", help="条目名与内容逐条对照")
     q.add_argument("python_file", type=Path)

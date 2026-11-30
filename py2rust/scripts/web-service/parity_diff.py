@@ -224,8 +224,16 @@ def main() -> int:
         f"；另有 {manual} 个 case 仅有数组顺序差异（未计 A）——"
         "须确认该数组契约上无序并登记 `unordered_arrays`，否则就是漏判"
     )
-    print(f"\n结论：{'全部 case A=0，契约对齐' if total_a == 0 else '存在待分类差异，见 roadmap 差异表'}{tail}")
-    return 0 if total_a == 0 else 1
+    if total_a:
+        concl = "存在 A 类差异，见 roadmap 差异表"
+    elif manual:
+        concl = "A=0，但仍有「需人工分类」的顺序差异，确认并登记前不算对齐"
+    else:
+        concl = "全部 case A=0，契约对齐"
+    print(f"\n结论：{concl}{tail}")
+    # 只有 total_a == 0 且 manual == 0 才是可引用的对齐证据；顺序差异未登记前
+    # 退出码必须非 0，避免 CI 把 exit 0 单独当成 parity 通过。
+    return 0 if total_a == 0 and manual == 0 else 1
 
 
 if __name__ == "__main__":
