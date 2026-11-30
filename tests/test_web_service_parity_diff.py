@@ -86,6 +86,19 @@ class ParityDiffCoverageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("| c2 | - | - | - | 缺少响应 |", result.stdout)
 
+    def test_empty_run_directory_lists_every_case(self):
+        self.case("c1")
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("| c1 | - | - | - | 缺少响应 |", result.stdout)
+
+    def test_rust_only_run_lists_missing_python_responses(self):
+        self.case("c1")
+        self.response("c1", "rs")
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("| c1 | - | - | - | 缺少 Python 响应 |", result.stdout)
+
     def test_undefined_response_is_reported_once(self):
         self.case("c1")
         self.response("c1", "py")

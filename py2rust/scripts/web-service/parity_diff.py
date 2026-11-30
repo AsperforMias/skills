@@ -199,8 +199,8 @@ def main() -> int:
     out = Path(sys.argv[1])
     py_files = sorted(out.glob("*.py.txt"))
     if not py_files:
+        # 继续往下逐 case 报缺失；每个已定义 case 都会计入 A，退出码仍为非 0。
         print("ERROR: 未找到任何 *.py.txt 原始响应", file=sys.stderr)
-        return 1
 
     cases = load_cases()
     if not cases:
