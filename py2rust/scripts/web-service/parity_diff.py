@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+# 用途：解析 scripts/parity.sh 产出的 curl -i 原始响应，做 status + header + body 逐字段 diff。
+# 不做：不打印任何凭据值；不自行发请求；不修改任何服务或数据。
+# 判定口径：A/B/C 差异分类，见 references/web-service/methodology.md §3。
+
+import json
+import sys
+from pathlib import Path
+
+from _config import load_cases
+
+# 传输层头一律忽略（验证文档 §5 允许忽略项）。
+IGNORED_HEADERS = {"date", "server", "content-length", "connection", "keep-alive"}
+# 有契约意义的响应头：至少覆盖文件下载与跳转。case 可用 ignore_headers 显式剔除。
+MEANINGFUL_HEADERS = {"content-type", "content-disposition", "location", "set-cookie"}
+
+
+def _parts(path: str) -> list[str]:
+    parts = [p for p in path.split(".") if p]
+    if parts and parts[0] == "body":
+        parts = parts[1:]
+    return parts
+
+
+def sort_array_at(node, parts: list[str]) -> None:
+    """按点分路径找到数组容器，按元素的 canonical JSON 排序（就地修改）。"""
+    if not parts:
+        return
+    part, rest = parts[0], parts[1:]
+    if isinstance(node, dict) and part in node:
+        if rest:
+            sort_array_at(node[part], rest)
+        elif isinstance(node[part], list):
+            node[part].sort(key=lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True))
+    elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        sort_array_at(node[int(part)], rest)
+
+
+def sort_rows_by_id_at(node, parts: list[str]) -> None:
+    """按点分路径找到数组容器，把元素按 `id` 升序排序（就地修改）。
+
+    `id` 相同的行再用整行 canonical JSON 兜底，保证两侧顺序一致；
+    否则稳定排序会保留各自的响应顺序，制造假差异。
+    """
+    if not parts:
+        return
+    part, rest = parts[0], parts[1:]
+    if isinstance(node, dict) and part in node:
+        if rest:
+            sort_rows_by_id_at(node[part], rest)
+        elif isinstance(node[part], list):
+            def key(row):
+                rid = row.get("id") if isinstance(row, dict) else None
+                has_id = isinstance(rid, int) and not isinstance(rid, bool)
+                full = json.dumps(row, ensure_ascii=False, sort_keys=True, default=str)
+                return (0, rid, full) if has_id else (1, 0, full)
+
+            node[part].sort(key=key)
+    elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        sort_rows_by_id_at(node[int(part)], rest)
+
+
+def _strip_one(node, parts: list[str]) -> None:
+    """递归按路径片段剔除；`*` 通配 list 元素 / dict 值。"""
+    if not parts:
+        return
+    part, rest = parts[0], parts[1:]
+    if part == "*":
+        children = node if isinstance(node, list) else (
+            list(node.values()) if isinstance(node, dict) else []
+        )
+        for child in children:
+            _strip_one(child, rest)
+        return
+    if isinstance(node, dict) and part in node:
+        if rest:
+            _strip_one(node[part], rest)
+        else:
+            del node[part]
+    elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        if rest:
+            _strip_one(node[int(part)], rest)
+
+
+def strip_paths(payload, paths) -> None:
+    """按 payload 相对点分路径删除字段（就地修改）。
+
+    `*` 通配数组元素（列表型响应的易漂移字段，如 `data.items.*.view_count`）；
+    原有数字索引 / 纯字典路径行为不变。
+    """
+    for path in paths:
+        _strip_one(payload, _parts(path))
+
+
+def apply_case_normalization(payload, case: dict) -> None:
+    """按 case 声明应用 ignore_fields / unordered_arrays / unordered_rows。"""
+    strip_paths(payload, case.get("ignore_fields") or [])
+    for path in case.get("unordered_arrays") or []:
+        sort_array_at(payload, _parts(path))
+    for path in case.get("unordered_rows") or []:
+        sort_rows_by_id_at(payload, _parts(path))
+
+
+def canon(v):
+    """类型感知的 canonical 形式，用于判断“只剩顺序差异”。
+
+    与 diff 的数值宽容一致：int/float 同值视为相等；bool 与 1 不相等。
+    """
+    if isinstance(v, bool):
+        return ("bool", v)
+    if isinstance(v, (int, float)):
+        return ("num", v)
+    if isinstance(v, str):
+        return ("str", v)
+    if v is None:
+        return ("null",)
+    if isinstance(v, list):
+        return ("list", tuple(sorted((canon(x) for x in v), key=repr)))
+    if isinstance(v, dict):
+        return ("dict", tuple(sorted((k, canon(x)) for k, x in v.items())))
+    return ("other", repr(v))
+
+
+def _declared_json(headers: dict) -> bool | None:
+    """按响应 Content-Type 判定是否 JSON；缺头时返回 None（兼容旧记录按 JSON 尝试）。"""
+    ct = headers.get("content-type")
+    if not ct:
+        return None
+    base = ct.split(";", 1)[0].strip().lower()
+    return base in {"application/json", "text/json"} or base.endswith("+json")
+
+
+def parse_raw(raw: str):
+    head, _, body = raw.replace("\r\n", "\n").partition("\n\n")
+    lines = head.splitlines()
+    status = int(lines[0].split()[1]) if lines else 0
+    headers = {}
+    for line in lines[1:]:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            if key.strip().lower() not in IGNORED_HEADERS:
+                headers[key.strip().lower()] = value.strip()
+    declared = _declared_json(headers)
+    json_error = None
+    if declared is False:
+        # 明确不是 JSON：保留原始文本，避免 `"ok"` 与 `ok` 都被当成同一个字符串。
+        payload = body
+    else:
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError as exc:
+            payload = body
+            if declared:
+                json_error = str(exc)
+    return status, headers, payload, json_error
+
+
+def diff(a, b, path="") -> list:
+    def numeric(x) -> bool:
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+    if type(a) is not type(b) and not (numeric(a) and numeric(b)):
+        return [f"{path}: 类型 {type(a).__name__} != {type(b).__name__}"]
+    if isinstance(a, dict):
+        out = []
+        for key in sorted(set(a) | set(b)):
+            if key not in a or key not in b:
+                out.append(f"{path}.{key}: 只在一侧存在")
+            else:
+                out.extend(diff(a[key], b[key], f"{path}.{key}"))
+        return out
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return [f"{path}: 数组长度 {len(a)} != {len(b)}"]
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out.extend(diff(x, y, f"{path}[{i}]"))
+        return out
+    return [] if a == b else [f"{path}: 值不一致"]
+
+
+def compare_headers(a_headers: dict, b_headers: dict, ignored: set[str]) -> list:
+    out = []
+    for name in sorted(MEANINGFUL_HEADERS - ignored):
+        left, right = a_headers.get(name), b_headers.get(name)
+        if left != right:
+            if name == "set-cookie":
+                # 会话凭据不能进报告（diff.md 会随证据提交）。
+                out.append("header set-cookie: 值不一致（不打印 cookie 值）")
+            else:
+                out.append(f"header {name}: {left!r} != {right!r}")
+    return out
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: parity_diff.py <output/parity/<run-dir>>", file=sys.stderr)
+        return 2
+    out = Path(sys.argv[1])
+    py_files = sorted(out.glob("*.py.txt"))
+    if not py_files:
+        print("ERROR: 未找到任何 *.py.txt 原始响应", file=sys.stderr)
+        return 1
+
+    cases = load_cases()
+    if not cases:
+        print("ERROR: 未找到任何 case 定义（cases/*.json）", file=sys.stderr)
+        return 1
+    py_names = {f.name[: -len(".py.txt")] for f in py_files}
+    rs_names = {f.name[: -len(".rs.txt")] for f in out.glob("*.rs.txt")}
+    defined = set(cases)
+    print("# 双跑对照 diff\n")
+    print("| case | Python status | Rust status | 差异数 | 判定 |")
+    print("|---|---|---|---|---|")
+    total_a = 0
+    manual = 0
+    for name in sorted((py_names | rs_names) - defined):
+        print(f"| {name} | - | - | - | 有响应但缺少 case 定义 |")
+        total_a += 1
+    for name in sorted(rs_names - py_names):
+        print(f"| {name} | - | - | - | 缺少 Python 响应 |")
+        total_a += 1
+    for name in sorted(py_names & rs_names):
+        py_file = out / f"{name}.py.txt"
+        rs_file = out / f"{name}.rs.txt"
+        case = cases.get(name, {})
+        a_status, a_headers, a_body, a_json_err = parse_raw(
+            py_file.read_text(encoding="utf-8", errors="replace")
+        )
+        b_status, b_headers, b_body, b_json_err = parse_raw(
+            rs_file.read_text(encoding="utf-8", errors="replace")
+        )
+        apply_case_normalization(a_body, case)
+        apply_case_normalization(b_body, case)
+
+        expected = case.get("expected_status")
+        if expected is None:
+            print(f"| {name} | {a_status} | {b_status} | 1 | case 缺少 expected_status |")
+            total_a += 1
+            continue
+        status_bad = a_status != b_status or (
+            a_status != expected or b_status != expected
+        )
+        ignored_headers = set(case.get("ignore_headers") or [])
+        header_issues = compare_headers(a_headers, b_headers, ignored_headers)
+        body_issues = diff(a_body, b_body, "body")
+        permutation_only = bool(body_issues) and canon(a_body) == canon(b_body)
+        json_issues = []
+        if a_json_err:
+            json_issues.append("body: Python 侧声明 JSON 但无法解析")
+        if b_json_err:
+            json_issues.append("body: Rust 侧声明 JSON 但无法解析")
+        if json_issues:
+            permutation_only = False
+        issues = list(header_issues) + json_issues
+        if status_bad:
+            issues.insert(0, f"status: py={a_status} rs={b_status} 期望={expected}")
+        issues.extend(body_issues)
+
+        is_a = (status_bad or bool(header_issues) or bool(json_issues)
+                or bool(body_issues and not permutation_only))
+        verdict = "PASS (A=0)" if not issues else ("A 类差异" if is_a else "需人工分类 (A/B/C)")
+        if is_a:
+            total_a += 1
+        elif issues:
+            manual += 1
+        print(f"| {name} | {a_status} | {b_status} | {len(issues)} | {verdict} |")
+        for issue in issues[:20]:
+            print(f"  - {issue}")
+
+    tail = "" if manual == 0 else (
+        f"；另有 {manual} 个 case 仅有数组顺序差异（未计 A）——"
+        "须确认该数组契约上无序并登记 `unordered_arrays`，否则就是漏判"
+    )
+    if total_a:
+        concl = "存在 A 类差异，见 roadmap 差异表"
+    elif manual:
+        concl = "A=0，但仍有「需人工分类」的顺序差异，确认并登记前不算对齐"
+    else:
+        concl = "全部 case A=0，契约对齐"
+    print(f"\n结论：{concl}{tail}")
+    # 只有 total_a == 0 且 manual == 0 才是可引用的对齐证据；顺序差异未登记前
+    # 退出码必须非 0，避免 CI 把 exit 0 单独当成 parity 通过。
+    return 0 if total_a == 0 and manual == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

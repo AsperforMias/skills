@@ -6,6 +6,12 @@ the maintainers, including requirement, migration and review materials.
 Transformation scope and maintenance boundaries are recorded in
 docs/provenance.md and docs/source-manifest.json.
 
+The optional py2rust web-service profile is adapted from the
+py2rs-migration-expert 1.5.0 package, whose plugin metadata declares MIT and
+names WorkBuddy Community as author. The source package did not include a
+standalone LICENSE file. Attribution is retained in py2rust/NOTICE and
+py2rust/references/web-service/provenance.md.
+
 Apache, Apache Software Foundation, Apache Dubbo and related marks
 belong to their respective owners. This repository does not claim ASF
 project status, trademark permission, or endorsement.

@@ -17,6 +17,10 @@ license: Apache-2.0
 - 跨会话接手：读[状态与证据](references/state.md)，核对实际源码、录制语料和二进制身份。未改变的既定工具组合与授权无需重批。
 - 报告：采用[统计纪律](references/reporting.md)与[交付格式](references/delivery.md)。完整节号导航在[索引](references/index.md)。
 
+## Web 服务专档（可选）
+
+仅当目标是 FastAPI / SQLAlchemy 服务逐接口迁移到 axum / sqlx 时，读[Web 服务专档](references/web-service/index.md)。它提供参考侧 500 边界预修、夹具隔离 golden、静态预检、离线 parity、非 JSON 产物对照与 CI/CD 工具链。固定栈、R1–R9、四层目录和 Docker 示例只是该场景的起始模板；三类证据、强制 Rust、真实入口身份、性能判据和门禁仍按本文件及[正确性](references/correctness.md)、[门禁](references/gates.md)、[语义](references/semantics.md)执行，HTTP 双跑不能替代这些证据。
+
 ## 必须守住的迁移判据
 
 1. 核实目标仓库规则、Python 支持范围、manifest、lockfile、toolchain 和 CI；本包中的历史路径或工具能力不是当前事实。按项目实际边界选择 Rust workspace，不因迁移改变无关服务、工具链或公共接口。

@@ -20,3 +20,11 @@
 | 10. 统计口径与汇报纪律 | [reporting.md](reporting.md) |
 | 11. 每个单元的交付格式 | [delivery.md](delivery.md) |
 | 附：可直接使用的短提示词 | [daily.md](daily.md) |
+
+## 可选专档
+
+| 场景 | 位置 |
+|---|---|
+| FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移 | [web-service/index.md](web-service/index.md) |
+
+专档只在目标栈匹配时加载。它的固定技术栈、代码规则与 CI 示例不覆盖本索引中的通用证据、门禁和语义判据；冲突时以通用部分为准。
