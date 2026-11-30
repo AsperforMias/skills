@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见
      ../../references/web-service/provenance.md。 -->
 
@@ -16,13 +16,21 @@
 | `FSC_PY_REF` | 部分脚本 | Python 项目根目录 |
 | `FSC_ENV_FILE` | 部分脚本 | Python 的 `.env`，默认 `<FSC_PY_REF>/.env` |
 | `FSC_PYTHON` | 否 | Python 解释器，默认 `python3` |
+| `FSC_CASES_DIR` | 否 | parity case 目录，默认 `<FSC_CRATE>/tests/parity/cases` |
+| `FSC_HELPER_MODULES` | 否 | 无路由辅助模块名（空格分隔），接线检查时豁免 |
+| `FSC_TESTCLIENT_HOOK` | `testclient` | 项目适配模块或 `.py` 文件，须提供 `build_app(session_factory, cfg)` |
+| `FSC_ALLOW_WRITES` | 否 | 设为 `1` 才允许 parity 发送非 GET case（仍须隔离库授权） |
 | `FSC_DOCKER_IMAGE` | 容器脚本 | 构建镜像 |
 | `FSC_RUST_TARGET` | 否 | 交叉编译目标，默认 `x86_64-unknown-linux-musl` |
 | `FSC_PORT` | 否 | `serve` 监听端口，默认 18080（并行会话错开） |
+| `FSC_CARGO_HOME_IN` / `FSC_RUSTUP_HOME_IN` | 容器脚本 | 镜像内 `CARGO_HOME` / `RUSTUP_HOME`，默认 `/usr/local/cargo` / `/usr/local/rustup` |
 | `FSC_TEST_MAP` | 否 | 域 → 测试套映射 JSON，供 `select_tests.py` 使用 |
 | `FSC_MAX_LINES` / `FSC_EXEMPT` | 否 | 结构检查的行数上限 / 已登记豁免 |
 | `FSC_MIN_FREE_GB` | 否 | 构建前磁盘水位守卫（默认 25GB，设 `0` 关闭） |
+| `FSC_TARGET_TEST_SECONDS` / `FSC_TARGET_SERVE_SECONDS` | 否 | 轮次台账的节奏判据，默认 70 / 20 秒 |
 | `FSC_PGMQ_WORKER` / `FSC_OSS_BASE_URL` | 否 | 外部副作用开关 / 外储 base；默认关闭，凭据走环境变量 |
+
+`testclient` 的项目适配契约：`FSC_TESTCLIENT_HOOK` 指向的模块（或 `.py` 文件）提供 `build_app(session_factory, cfg)`，返回 `(app, loaded, failed)`；模块自己负责 include router、注册异常处理器和覆盖项目依赖，脚本不导入任何应用内部模块。
 
 ## 脚本一览
 
@@ -44,10 +52,10 @@
 
 ## 注意事项
 
-- `parity_diff.py` 的 `ignore_fields` 路径是 **payload 相对路径**（顶层即 `code/message/data`），不带 `body.` 前缀；`*` 通配数组元素。语义无序的数组键在脚本内的排序白名单里登记；行级无序用 case 的 `unordered_rows` 声明（按行内 `id` 排序后比较，不删元素）。
-- `preflight.py` 的 `--root` 可覆盖 `FSC_RS_ROOT`；`--strict` 时有 WARN 返回非零，适合 CI。
+- `parity_diff.py` 的 `ignore_fields` 路径是 **payload 相对路径**（顶层即 `code/message/data`），不带 `body.` 前缀；`*` 通配数组元素。语义无序的数组用 case 的 `unordered_arrays` 声明；行级无序用 `unordered_rows`（按行内 `id` 排序后比较，不删元素）。
+- `preflight.py` 没有 `--root`；用 `FSC_RS_ROOT=/path/to/project python scripts/preflight.py --strict` 指定项目。`--strict` 时有 WARN 返回非零，适合 CI。
 - `schema_lint.py refresh` 只读 `information_schema`；`check` 不连库。SQL 别名 / 表达式列会归为「无法判定」，属正常。
-- `record_parity_py.py testclient` 会真实执行 GET 请求，可能触发浏览量自增等写副作用；默认基线请用 `record --from-run`，`--promote` 在有漂移时保守拒绝。
+- `record_parity_py.py testclient` 通过 `FSC_TESTCLIENT_HOOK` 加载项目适配模块；会真实执行 GET 请求，可能触发写副作用。默认基线请用 `record --from-run`，`--promote` 在装配失败、契约差异或装配数变化时保守拒绝。
 - `verify-docker.sh test <套名>` 会自动补 `_test` 后缀，支持多套；无参数时跑全量。
 - `verify-docker.sh fmt-apply` 在容器内写回源码可能因挂载视图滞后覆盖新编辑，**建议在宿主机直接跑 `cargo fmt`**。
 - `verify-docker.sh` 默认不做任何删除；需要额外清理时用 `FSC_PRE_BUILD_HOOK` 显式声明。

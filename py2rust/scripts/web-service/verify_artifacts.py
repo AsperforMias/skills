@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""通用脚本源：非 JSON 产物的语义对照（xlsx / zip / bytes）。
-
-构建时由 sync_scripts_v2.py 复制进技能包 scripts/ 目录。
-"""
+"""非 JSON 产物的语义对照（xlsx / zip / bytes），随技能包 scripts/ 目录分发。"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +7,6 @@ import math
 import struct
 import sys
 import zipfile
-from collections import Counter
 from pathlib import Path
 
 
@@ -74,22 +70,29 @@ def cmp_xlsx(py_path: Path, rs_path: Path, rel_tol: float) -> int:
 
 def cmp_zip(py_path: Path, rs_path: Path, unordered: bool) -> int:
     with zipfile.ZipFile(py_path) as za, zipfile.ZipFile(rs_path) as zb:
-        na, nb = za.namelist(), zb.namelist()
+        ia, ib = za.infolist(), zb.infolist()
         if unordered:
-            if Counter(na) != Counter(nb):
-                print(f"FAIL 条目集合不同: {set(na) ^ set(nb)}")
+            ea = sorted((i.filename, za.read(i)) for i in ia)
+            eb = sorted((i.filename, zb.read(i)) for i in ib)
+            if ea != eb:
+                print(f"FAIL 条目集合/内容不同: ({len(ea)} vs {len(eb)} 条)")
                 return 1
-        elif na != nb:
-            print(f"FAIL 条目名/顺序不同: python={na} rust={nb}")
+            print(f"OK zip 逐条一致（{len(ea)} 个条目，unordered=True）")
+            return 0
+        if len(ia) != len(ib):
+            print(f"FAIL 条目数不同: {len(ia)} != {len(ib)}")
             return 1
-        for name in sorted(set(na)):
-            a, b = za.read(name), zb.read(name)
+        for pos, (x, y) in enumerate(zip(ia, ib), 1):
+            if x.filename != y.filename:
+                print(f"FAIL 第 {pos} 条目名不同: {x.filename} != {y.filename}")
+                return 1
+            a, b = za.read(x), zb.read(y)
             if a != b:
                 at, bt = a[:40], b[:40]
-                print(f"FAIL 条目内容不同: {name} ({len(a)}B vs {len(b)}B) "
+                print(f"FAIL 条目内容不同: {x.filename} ({len(a)}B vs {len(b)}B) "
                       f"head={at!r} / {bt!r}")
                 return 1
-    print(f"OK zip 逐条一致（{len(na)} 个条目，unordered={unordered}）")
+    print(f"OK zip 逐条一致（{len(ia)} 个条目，unordered=False）")
     return 0
 
 

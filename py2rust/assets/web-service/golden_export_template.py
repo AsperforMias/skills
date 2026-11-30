@@ -72,9 +72,22 @@ def build_app() -> FastAPI:
     return app
 
 
-def write_json(path: Path, obj) -> None:
+def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    with path.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def write_json(path: Path, obj) -> None:
+    write_text(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def raw_from_response(status: int, headers: dict, text: str) -> str:
+    lines = [f"HTTP/1.1 {status} OK"]
+    for k, v in headers.items():
+        if k.lower() not in {"date", "server", "content-length", "connection", "keep-alive"}:
+            lines.append(f"{k}: {v}")
+    return "\n".join(lines) + "\n\n" + text
 
 
 def main() -> int:
@@ -84,6 +97,10 @@ def main() -> int:
             r = client.get(path)
             assert r.status_code == expected, f"{name}: 期望 {expected}，实际 {r.status_code} {r.text[:200]}"
             write_json(GOLDEN / f"<batch>_{name}.json", r.json())
+            write_text(
+                RECORDINGS / f"<batch>_{name}.py.txt",
+                raw_from_response(r.status_code, dict(r.headers), r.text),
+            )
             print(f"OK golden {name} status={expected}")
 
     for name, path, expected, purpose in PARITY_DEFS:

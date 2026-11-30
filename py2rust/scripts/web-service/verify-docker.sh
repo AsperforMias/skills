@@ -24,7 +24,9 @@ IMAGE=${FSC_DOCKER_IMAGE:?请设置 FSC_DOCKER_IMAGE，参见 assets/config.exam
 TARGET=${FSC_RUST_TARGET:-x86_64-unknown-linux-musl}
 PACKAGE=${FSC_PACKAGE:-app}
 PROJECT_ROOT=${FSC_RS_ROOT:?请设置 FSC_RS_ROOT 指向 Rust 项目根}
-PROJECT_WIN=$(cd "$PROJECT_ROOT" && pwd -W 2>/dev/null || cd "$PROJECT_ROOT" && pwd)
+PROJECT_WIN=$(cd "$PROJECT_ROOT" && { pwd -W 2>/dev/null || pwd; })
+CARGO_HOME_IN=${FSC_CARGO_HOME_IN:-/usr/local/cargo}
+RUSTUP_HOME_IN=${FSC_RUSTUP_HOME_IN:-/usr/local/rustup}
 
 # 可选构建前钩子：某些环境需要额外清理，由使用者显式设置（默认不做任何删除）。
 if [ -n "${FSC_PRE_BUILD_HOOK:-}" ]; then
@@ -66,7 +68,7 @@ case "$ACTION" in
   test-changed)
     SINCE_ARGS=()
     if [ -n "${FSC_SINCE:-}" ]; then SINCE_ARGS=(--since "$FSC_SINCE"); fi
-    TEST_ARGS=$("$PY" "$ROOT_POSIX/select_tests.py" --args "${SINCE_ARGS[@]}" 2>/dev/null || true)
+    TEST_ARGS=$("$PY" "$ROOT_POSIX/select_tests.py" --args ${SINCE_ARGS[@]+"${SINCE_ARGS[@]}"} 2>/dev/null || true)
     echo "影响面选测: ${TEST_ARGS:-ALL (全量)}" >&2
     INNER='cargo test --target '"$TARGET"' -p '"$PACKAGE"' '"$TEST_ARGS"
     ;;
@@ -103,24 +105,25 @@ if [ "$CACHE" != "1" ]; then TARGET_VOL_ARGS=(-v "${FSC_TARGET_VOLUME:-rs-mig-ta
 INCREMENTAL=${FSC_INCREMENTAL:-1}
 
 # 容器内把 .env 的 localhost/127.0.0.1 换成 host.docker.internal（只写容器 /tmp，不改原文件）。
-INNER_CMD='. /root/.cargo/env; rustup target add '"$TARGET"' >/dev/null 2>&1 || true; '
+INNER_CMD='CARGO_ENV="${CARGO_HOME:-/root/.cargo}/env"; [ -f "$CARGO_ENV" ] && . "$CARGO_ENV"; '
+INNER_CMD+='rustup target add '"$TARGET"' >/dev/null 2>&1 || true; '
 INNER_CMD+='sed -e "s/@localhost:/@host.docker.internal:/g" -e "s/@127.0.0.1:/@host.docker.internal:/g" -e "s|//localhost:|//host.docker.internal:|g" -e "s|//127.0.0.1:|//host.docker.internal:|g" '
 INNER_CMD+='/tmp/app.env > /tmp/test.env; '
-INNER_CMD+='FSC_ENV_FILE=/tmp/test.env '"$INNER"
+INNER_CMD+='export FSC_ENV_FILE=/tmp/test.env; '"$INNER"
 
 START_TS=$(date +%s)
 set +e
 MSYS_NO_PATHCONV=1 docker run --rm \
   -v "${PROJECT_WIN}:/project" \
   -v "${ENV_FILE}:/tmp/app.env:ro" \
-  -v "${FSC_CARGO_VOLUME:-rs-mig-cargo-home}:/root/.cargo" \
-  -v "${FSC_RUSTUP_VOLUME:-rs-mig-rustup-home}:/root/.rustup" \
-  "${TARGET_VOL_ARGS[@]}" \
+  -v "${FSC_CARGO_VOLUME:-rs-mig-cargo-home}:${CARGO_HOME_IN}" \
+  -v "${FSC_RUSTUP_VOLUME:-rs-mig-rustup-home}:${RUSTUP_HOME_IN}" \
+  ${TARGET_VOL_ARGS[@]+"${TARGET_VOL_ARGS[@]}"} \
   -w /project \
   --add-host=host.docker.internal:host-gateway \
   -e CARGO_TARGET_DIR=/root/target \
   -e CARGO_INCREMENTAL="$INCREMENTAL" \
-  "${PORT_ARGS[@]}" \
+  ${PORT_ARGS[@]+"${PORT_ARGS[@]}"} \
   "$IMAGE" sh -c "$INNER_CMD"
 RC=$?
 set -e

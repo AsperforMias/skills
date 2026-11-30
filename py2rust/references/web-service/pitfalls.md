@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
 > 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。条目来自历史项目，不要求逐条命中；先按目标项目当前版本、依赖和入口核实，再决定是否适用。
 
@@ -13,7 +13,7 @@
 | 接口静默 500 | `int4` 列用 `i64` 直接取值；`int8` 用 `i32` | 静态预检的列类型核对；按列实际类型取值后再提升 |
 | 计数全是 0 或类型不符 | `COUNT(*)` 恒为 `int8`；`COALESCE(int4 列, 0)` 仍是 `int4` | `COUNT(*)` 用 `i64`；COALESCE 结果按原列类型 |
 | nullable 列取值报错 | 左连接无匹配行时列为 NULL | 用 `Option<T>` 或 SQL 侧 COALESCE，别用非 Option 类型硬取 |
-| 小数转整数不一致 | SQL CAST 四舍五入，Python `int(Decimal)` 截断 | 用 `FLOOR` 对齐 |
+| 小数转整数不一致 | SQL CAST 四舍五入，Python `int(Decimal)` 向零截断 | 用 `TRUNC` / 向零截断对齐；`FLOOR` 会把负数多减一 |
 | JSON 列形状被改 | 用强类型结构体接 jsonb | 用通用 JSON 值保形，尤其是「循环内拼装」「全无效时保留原始对象数组」这类怪癖 |
 
 **定位手段**：用 asyncpg 直跑同一条 SQL 打印 Python 侧读到的类型，与 `information_schema.columns` 对照。不触发任何构建。
@@ -39,12 +39,12 @@
 - **关键字引号**：`desc` 之类 SQL/语言关键字做字段名时要正确加引号。
 - **camelCase 列名必须带双引号**：`"orderNum"`、`"parentId"` 这类 ORM 侧 `mapped_column("orderNum")` 的列，SQL 里不加引号会被 PG 折叠成小写并报 42703（列不存在）。
 - **缓存路径要单独验**：带 cache-aside 的接口有「命中 / 未命中」两条路径，响应必须一致。快探时用「显式禁用缓存」的开关把两条路径都跑一遍，并确认快探本身不把脏值写进缓存。
-- **未注册路径的响应体是空的**：下线接口的回归测试若按 JSON 解析响应体，会在「断言 404」时因空 body panic。这类用例只断言 **status**，不解析 body。
+- **未注册路径的响应体是空的**：下线接口的回归测试要同时断言 **404 status 与空 body**，但不按 JSON 解析 body；只查 status 会放过带非空 body 的回归。
 
 ## 4. golden 与数据漂移
 
 - **写库导出污染其它批次**：详情接口自增浏览量后，列表类 golden 的同一字段跟着变。同会话内导出并立即测试；跨批次成片数值差异先按漂移排查。
-- **判别法**：若 diff 全是数值 / 时间戳且字段形状完全一致 → 数据漂移，重导 golden；若状态码、文案、字段存在性变化 → 上游契约变更，查 `git log --since -- app/<模块>`。两者处理路径不同，别混为一谈。
+- **判别法**：若 diff 全是数值 / 时间戳且字段形状完全一致，先比对源数据与两侧实现，排除 Rust 计算错误后再判数据漂移并重导 golden；若状态码、文案、字段存在性变化 → 上游契约变更，查 `git log --since -- app/<模块>`。两者处理路径不同，别混为一谈。
 - **日志类接口防增长**：锁定历史时间区间导出，避免日志表持续增长导致分页 golden 失效。
 - **快照指纹**：录制基线时记 case 集合、文件内容哈希、契约指纹；库指纹只作提示（统计值会随 autovacuum 变），不阻断。
 - **易变字段**：`ignore_fields` 路径是 payload 相对路径（顶层即 `code/message/data`），**不带 `body.` 前缀**；数组元素用 `*` 通配，如 `data.items.*.view_count`。

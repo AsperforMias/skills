@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
 > 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。四层目录是目标项目没有既有分层时的起始模板；已有分层、文件命名和 SSOT 位置优先。
 
@@ -58,7 +58,7 @@ Router::new().route("/path", get(list::list))
 - 单文件超过 **400 行**（`FSC_MAX_LINES` 可调，`lint_structure.sh` 按此判定）；
 - 一个域聚合了**多个接口族**。
 
-拆法：`mod.rs` 负责 `router()` 与共享 helper，每个接口族一个文件；用 `pub use` 重导出保持调用方路径不变。共享错误映射收敛到 `mod.rs`。
+拆法：`mod.rs` 只做声明与 `pub use`；`router()`、共享 helper 和共享错误映射放进子模块（如 `mod router.rs` / `helper.rs`），每个接口族一个文件；再由 `mod.rs` 重导出公开项，保持调用方路径不变。
 
 **评估时点**：每次新增接口落在已有单文件域时顺手评估，不要等攒到几千行。小体量单接口族域保持单文件，不做过早拆分。
 

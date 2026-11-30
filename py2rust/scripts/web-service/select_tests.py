@@ -27,6 +27,7 @@ ALL_TESTS = sorted(p.stem for p in TESTS_DIR.glob("*.rs"))
 GLOBAL_FILES = {
     "Cargo.toml", "Cargo.lock", "lib.rs", "main.rs", "router.rs", "mod.rs",
     "state.rs", "db.rs", "auth.rs", "error.rs", "config.rs",
+    "config.toml", "rust-toolchain.toml", "build.rs",
 }
 
 
@@ -54,12 +55,22 @@ def changed_files(since: str | None) -> list[str]:
     if since:
         cmds.append(["git", "-C", root, "diff", "--name-only", f"{since}..HEAD"])
     out: set[str] = set()
+    failed = False
     for cmd in cmds:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, check=False)
-            out.update(x.strip() for x in r.stdout.splitlines() if x.strip())
-        except OSError:
-            pass
+        except OSError as exc:
+            print(f"WARN: git diff 失败（{cmd[-1]}）：{exc}", file=sys.stderr)
+            failed = True
+            continue
+        if r.returncode != 0:
+            print(f"WARN: git diff 失败（{cmd[-1]}）：{r.stderr.strip()}", file=sys.stderr)
+            failed = True
+            continue
+        out.update(x.strip() for x in r.stdout.splitlines() if x.strip())
+    if failed:
+        print("WARN: 改动集不完整，保守退回全量", file=sys.stderr)
+        return []
     return sorted(out)
 
 
@@ -71,6 +82,12 @@ def select(files: list[str]) -> tuple[list[str], list[str], bool]:
     direct: set[str] = set()
     for f in files:
         if not f.startswith(prefix):
+            # workspace 清单 / 工具链 / 配置 / 兄弟 crate 都可能影响本 crate。
+            if (
+                Path(f).name in GLOBAL_FILES
+                or f.endswith((".rs", ".toml", ".lock"))
+            ):
+                return ALL_TESTS, [f"crate 外依赖/配置改动 {f} -> 全量"], True
             continue
         rel = f[len(prefix):].lstrip("/")
         if Path(f).name in GLOBAL_FILES:
@@ -95,12 +112,14 @@ def select(files: list[str]) -> tuple[list[str], list[str], bool]:
             continue
         # src/<layer>/<domain>/... 或 src/<layer>/<domain>.rs
         parts = rel.split("/")
-        domain = parts[2] if len(parts) >= 3 else None
+        if len(parts) < 3:
+            return ALL_TESTS, [f"无法分类的源码路径 {f} -> 全量"], True
+        domain = parts[2]
         if domain and domain.endswith(".rs"):
             domain = domain[:-3]
         if domain and domain in dm:
             reasons.append(f"{f} -> 域 {domain}")
-        elif len(parts) >= 4:
+        else:
             return ALL_TESTS, [f"未配置域映射 {domain} -> 全量（可设 FSC_TEST_MAP）"], True
     picked = set(direct)
     for r in reasons:

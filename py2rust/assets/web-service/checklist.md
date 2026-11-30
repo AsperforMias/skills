@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见
      ../../references/web-service/provenance.md。 -->
 
@@ -61,7 +61,7 @@
 - [ ] `lint_structure.sh` 通过（R6/R7/R9 无 FAIL，R1 计数 0）
 - [ ] 容器定向测试（`test <套名>`）+ `fmt --check` + `clippy` 全绿；收尾跑一次全量
 - [ ] 聚合式差异断言生效（一次列全，不是首错即停）
-- [ ] `parity.sh --replay` 开发期已过；收尾实时双跑 A=0
+- [ ] `parity.sh --replay` 开发期已过；收尾实时双跑 A=0；A=0 前逐个人工复核并处理所有「需人工分类」case（含列表行顺序、HTTP 状态差异）
 - [ ] 重录（若有）与旧基线零差异，差异项逐条有说明
 - [ ] 所有 B/C 类差异已登记，没有「看起来通过」的假阳性
 - [ ] 非 JSON 产物（xlsx/zip/HTML）已用 `verify_artifacts.py` 逐格/逐条/逐字节对照

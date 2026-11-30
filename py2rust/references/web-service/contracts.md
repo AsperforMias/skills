@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
 > 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。golden 的无损编码、语义矩阵与规范化登记以 py2rust 核心 §8 为准；本文件只补数据库与 HTTP 响应采集细节。
 
@@ -60,6 +60,7 @@ with TestClient(app, raise_server_exceptions=False) as client:
   "expected_status": 200,
   "purpose": "说明这条 case 覆盖什么分支",
   "ignore_fields": ["data.items.*.view_count"],
+  "unordered_arrays": ["data.template_ids"],
   "unordered_rows": ["data.items"]
 }
 ```
@@ -70,10 +71,11 @@ with TestClient(app, raise_server_exceptions=False) as client:
 - `path` 以 `/` 开头；`query` 里的非 ASCII 字符要 percent-encode。
 - `ignore_fields` 用 payload 相对路径，**不带 `body.` 前缀**；`*` 通配数组元素。
 - 带 `body` 的 case 由 `parity.sh` 按 `content-type` 发送：JSON 直接发，multipart 由 `parity_multipart.py` 生成边界与二进制体（文件上传类接口的鉴权层对照常用它）。
+- `headers` 会原样透传给两侧；token 值写 `${ENV_NAME}` 或 `env:ENV_NAME`，由环境变量解析，不提交明文凭据。
 - 覆盖 200 / 400 / 401 / 404 / 500 各分支，以及分页边界、空结果、非法枚举、无 token。
 - 只用幂等只读请求；写接口的鉴权层对照可用「无 token → 401」，不会真写库。
-- **语义无序的数组**（两侧 `array_agg` 都无 `ORDER BY`）键名要在 `parity_diff.py` 的排序白名单里登记，否则会周期性冒假 A 类差异；元素完整性仍逐个校验，不删键。
-- `unordered_rows` 用于**行级无序**：SQL 里 `ORDER BY` 没有二级排序键，兄弟行顺序随执行计划漂移。声明后两侧按行内 `id` 升序排序再 diff（元素不删、不忽略）。与 `ignore_fields`（整字段剔除）和 `sort_orderless_arrays`（按值排序的标量数组）三者用途不同，别混用。
+- **语义无序的数组**（两侧 `array_agg` 都无 `ORDER BY`）要用 case 的 `unordered_arrays` 声明 payload 相对路径，脚本只对登记路径排序；否则会周期性冒假 A 类差异。元素完整性仍逐个校验，不删键。
+- `unordered_rows` 用于**行级无序**：SQL 里 `ORDER BY` 没有二级排序键，兄弟行顺序随执行计划漂移。声明后两侧按行内 `id` 升序排序再 diff（元素不删、不忽略）。与 `ignore_fields`（整字段剔除）、`unordered_arrays`（按值排序的数组）用途不同，别混用。
 
 ## 4. 错误文案与枚举
 
@@ -101,8 +103,8 @@ with TestClient(app, raise_server_exceptions=False) as client:
 
 ## 6. 契约变更的处理顺序
 
-1. 先判 diff 是「数据漂移」还是「上游契约变更」（见 `methodology.md`）。
-2. 数据漂移：重导 golden，不改代码；登记漂移原因。
+1. 先比对源数据与两侧实现，排除 Rust 计算错误；再判 diff 是「数据漂移」还是「上游契约变更」（见 `methodology.md`）。
+2. 确认是数据漂移：重导 golden，不改代码；登记漂移原因。
 3. 上游契约变更：查 Python 侧 `git log --since`，确认是修复 bug 还是改契约。
 4. 若是修复 Python 潜伏 bug：沿用项目约定「双方同步修复、各自提交」，再重录基线、重导 golden。
 5. 更新 case `ignore_fields` 与基线 manifest 的契约指纹，让 `check` 明确要求重录，而不是让旧基线静默失效。

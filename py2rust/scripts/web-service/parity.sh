@@ -28,7 +28,7 @@ else
   OUT="$ROOT/output/parity/$STAMP"
 fi
 
-if [ ! -x "$PY" ]; then
+if ! command -v "$PY" >/dev/null 2>&1; then
   echo "ERROR: 未找到 Python 解释器: $PY（可用 FSC_PYTHON 覆盖）" >&2
   exit 1
 fi
@@ -72,6 +72,7 @@ print(f"  已加载 {len(m['files'])} 条冻结的 Python 响应")
 COPY
 fi
 echo "=== 1/2 逐 case 请求（只读 GET） ==="
+bad_status=0
 for case_file in "$CASES"/*.json "$CASES"/*/*.json; do
   # 域归档后顶层可能无 .json：glob 不展开时为字面量路径，跳过。
   [ -f "$case_file" ] || continue
@@ -80,25 +81,74 @@ for case_file in "$CASES"/*.json "$CASES"/*/*.json; do
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     d = json.load(f)
-print("|".join([d["name"], d.get("query") or "", str(d["expected_status"]), d.get("path") or "/system_dict_data/list", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else "")]))
+print("|".join([d["name"], d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else "")]))
 ' "$case_file")"
+  if [ -z "$expected" ]; then
+    echo "ERROR: case $name 缺少 expected_status" >&2
+    exit 1
+  fi
+  case "$method" in
+    GET) ;;
+    *)
+      if [ "${FSC_ALLOW_WRITES:-0}" != "1" ]; then
+        echo "ERROR: case $name 使用非 GET 方法 $method；如确需对隔离库执行，显式设置 FSC_ALLOW_WRITES=1" >&2
+        exit 1
+      fi
+      ;;
+  esac
   if [ -n "$query" ]; then url_query="?$query"; else url_query=""; fi
   method_args=(-X "$method")
+  header_args=()
+  has_ct=0
+  while IFS=$'\x1f' read -r hk hv; do
+    header_args+=(-H "$hk: $hv")
+    case "$(printf '%s' "$hk" | tr 'A-Z' 'a-z')" in
+      content-type) has_ct=1 ;;
+    esac
+  done < <("$PY" -c '
+import json, os, re, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+def expand(v):
+    v = str(v)
+    v = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+               lambda m: os.environ.get(m.group(1), ""), v)
+    if v.startswith("env:"):
+        return os.environ.get(v[4:], "")
+    return v
+for k, v in (d.get("headers") or {}).items():
+    value = expand(v)
+    if value:
+        sys.stdout.write(f"{k}\x1f{value}\n")
+' "$case_file")
   ct="$("$PY" "$ROOT/scripts/parity_multipart.py" "$case_file" "$OUT/${name}.body" 2>/dev/null || true)"
   if [ -n "$ct" ]; then
-    method_args+=(-H "content-type: $ct" --data-binary "@$OUT/${name}.body")
+    [ "$has_ct" = 1 ] || method_args+=(-H "content-type: $ct")
+    method_args+=(--data-binary "@$OUT/${name}.body")
   elif [ -n "$body" ] && [ "$body" != '""' ]; then
-    method_args+=(-H "content-type: application/json" -d "$body")
+    [ "$has_ct" = 1 ] || method_args+=(-H "content-type: application/json")
+    method_args+=(-d "$body")
   fi
   for side in $SIDES; do
     if [ "$side" = py ]; then base=$PY_BASE; else base=$RS_BASE; fi
     curl --noproxy '*' --max-time 10 -sS -i "${method_args[@]}" \
+      ${header_args[@]+"${header_args[@]}"} \
       "$base$path$url_query" > "$OUT/${name}.${side}.txt"
+    got=$(awk 'NR==1 {print $2}' "$OUT/${name}.${side}.txt")
+    if [ "$got" != "$expected" ]; then
+      echo "  WARN: $name $side status=$got，期望 $expected" >&2
+      bad_status=1
+    fi
   done
   echo "  $name (expect $expected) saved"
 done
 
 echo "=== 2/2 归一化 diff ==="
+set +e
 "$PY" "$ROOT/scripts/parity_diff.py" "$OUT" | tee "$OUT/diff.md"
+rc=${PIPESTATUS[0]}
+set -e
+if [ "$rc" = 0 ] && [ "$bad_status" = 1 ]; then rc=1; fi
 if [ "$REPLAY" = "1" ]; then echo "模式: 离线回放（Python 侧冻结基线）"; else echo "模式: 实时双跑"; fi
 echo "原始响应与 diff.md: $OUT（已忽略，不提交）"
+exit "$rc"

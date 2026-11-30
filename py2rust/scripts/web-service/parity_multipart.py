@@ -25,7 +25,7 @@ def build(case: dict) -> bytes:
         out.extend(f"--{BOUNDARY}\r\n".encode())
         out.extend(
             (
-                f'Content-Disposition: form-data; name="{f.get("field") or "resume_file"}"; '
+                f'Content-Disposition: form-data; name="{f.get("field") or "file"}"; '
                 f'filename="{f["filename"]}"\r\n'
             ).encode()
         )

@@ -9,18 +9,19 @@
 # 命令：python scripts/preflight.py [--strict]   # --strict 时 WARN 返回非零
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
-from _config import crate_root, rs_root
+from _config import cases_dir, crate_root, rs_root
 
 ROOT = rs_root()
 SRC = crate_root() / "src"
 ROUTES = SRC / "routes"
 REPO = SRC / "repo"
-CASES = crate_root() / "tests/parity/cases"
+CASES = cases_dir()
 # 纯辅助模块（无路由），不参与接线检查。
-HELPER_MODULES = {"oplog"}
+HELPER_MODULES = {m for m in os.environ.get("FSC_HELPER_MODULES", "").split() if m}
 RECORDINGS = ROOT / "output/parity/recordings"
 
 
@@ -41,6 +42,8 @@ def wired_modules(text: str) -> set[str]:
 
 def check_wiring() -> list[str]:
     warns = []
+    if not (ROUTES / "mod.rs").is_file() or not (SRC / "router.rs").is_file():
+        return ["缺少 routes/mod.rs 或 src/router.rs，无法检查接线（确认 FSC_CRATE / FSC_RS_ROOT）"]
     # 顶层：routes/mod.rs 的 pub mod 必须在 router.rs 里被 X::router() 引用
     top = (ROUTES / "mod.rs").read_text(encoding="utf-8")
     router_rs = (SRC / "router.rs").read_text(encoding="utf-8")
@@ -49,9 +52,7 @@ def check_wiring() -> list[str]:
     for mod in sorted(declared - wired):
         warns.append(f"顶层域 `{mod}` 已 pub mod 但 router.rs 未 merge/引用")
     # 聚合域：每个 routes/<域>/mod.rs 的子模块必须出现在 router() 里。
-    # 2026-11-17（E-161）：聚合域的 handler 可能被**同级子路由**（如 某域_arbitration.rs 的
-    # router() 聚合 create/handle/write）引用，而不是直接写在 <域>/mod.rs —— 判定范围扩到
-    # 该域目录下所有 .rs，避免「确实已接线」被误报（原规则只看 mod.rs）。
+    # handler 也常被同级子路由的 router() 引用，判定范围扩到该域目录下所有 .rs。
     for mod_rs in sorted(ROUTES.glob("*/mod.rs")):
         text = mod_rs.read_text(encoding="utf-8")
         subs = declared_modules(text)
@@ -144,11 +145,12 @@ def main() -> int:
             print(f"  - {w}")
         print()
     # 统计信息（不判定）
-    handlers = 0
-    for p in ROUTES.rglob("*.rs"):
-        handlers += len(re.findall(r"AuthAdmin", p.read_text(encoding="utf-8")))
+    handlers = sum(
+        len(re.findall(r"pub\s+async\s+fn", p.read_text(encoding="utf-8")))
+        for p in ROUTES.rglob("*.rs")
+    )
     goldens = len(list((crate_root() / "tests/golden").glob("*.json")))
-    print(f"信息：AuthAdmin 出现 {handlers} 处 / parity case {len(list(CASES.rglob('*.json')))} 个"
+    print(f"信息：route 层 pub async fn {handlers} 处 / parity case {len(list(CASES.rglob('*.json')))} 个"
           f" / golden {goldens} 个")
     print(f"\n合计 {total} 个 WARN" + ("（--strict 生效，返回 1）" if total and args.strict else ""))
     return 1 if total and args.strict else 0

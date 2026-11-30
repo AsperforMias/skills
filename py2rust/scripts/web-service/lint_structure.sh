@@ -23,6 +23,11 @@ yellow() { printf '\033[33m%s\033[0m\n' "$1"; }
 green() { printf '\033[32m%s\033[0m\n' "$1"; }
 hdr() { printf '\n== %s ==\n' "$1"; }
 
+if [ ! -d "$SRC" ]; then
+    red "FAIL: 源码目录不存在: $SRC（检查 FSC_CRATE 或在目标项目根运行）"
+    exit 1
+fi
+
 # ── R6：mod.rs 不许有逻辑 ────────────────────────────────────
 hdr "R6 mod.rs 只做声明"
 r6=$(find "$SRC" -name 'mod.rs' -exec grep -Hn 'async fn\|sqlx::query' {} + 2>/dev/null)

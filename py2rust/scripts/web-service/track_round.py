@@ -9,6 +9,7 @@
 #   python scripts/track_round.py analyze [--days 7]
 import argparse
 import json
+import os
 from collections import defaultdict
 
 from _config import rs_root
@@ -94,6 +95,9 @@ def cmd_analyze(a) -> int:
 
     if a.days > 0:
         rows = [r for r in rows if r.get("at", "") >= f"{a.since_date()}"]
+    if not rows:
+        print(f"# 耗时分析：最近 {a.days} 天没有轮次记录（窗口为空）\n")
+        return 0
 
     total = sum(r["seconds"] for r in rows)
     print(f"# 耗时分析：{len(rows)} 轮 / 累计 {total}s（{total / 3600:.1f} 小时）\n")
@@ -135,10 +139,19 @@ def cmd_analyze(a) -> int:
             f"**{arrow}**（{l_med - f_med:+d}s）"
         )
 
-    print("\n## 3. 判据对照（`批次计划文档` §4.7）\n")
+    print("\n## 3. 判据对照（目标值可用 FSC_TARGET_TEST_SECONDS / FSC_TARGET_SERVE_SECONDS 覆盖）\n")
     print("| 判据 | 目标 | 当前 | 结果 |")
     print("|---|---:|---:|---|")
-    for action, target in (("test", 70), ("serve", 20)):
+    def env_int(name: str, default: int) -> int:
+        try:
+            return int(os.environ.get(name, default))
+        except ValueError:
+            return default
+
+    for action, target in (
+        ("test", env_int("FSC_TARGET_TEST_SECONDS", 70)),
+        ("serve", env_int("FSC_TARGET_SERVE_SECONDS", 20)),
+    ):
         if action in by:
             cur = _pct(by[action], 0.5)
             print(f"| {action} 中位 | ≤{target}s | {cur}s | {'达标' if cur <= target else '未达标'} |")

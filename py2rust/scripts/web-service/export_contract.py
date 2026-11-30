@@ -9,6 +9,8 @@
 #   python scripts/export_contract.py summary   # 摘要统计
 #   python scripts/export_contract.py model <类名>   # 查看某模型字段序
 #   python scripts/export_contract.py diff     # 与 Rust domain 同名 struct 字段序比对
+from __future__ import annotations
+
 import argparse
 import ast
 import json
@@ -26,6 +28,7 @@ BASE_MODEL_HINTS = ("BaseModel",)
 ENUM_HINTS = ("Enum", "StrEnum", "IntEnum")
 ERROR_HINTS = ("BusinessError", "ResourceNotFoundError", "HTTPException",
                "ValidationError", "PermissionDeniedError")
+_UNSUPPORTED = object()
 
 
 def base_names(node: ast.ClassDef) -> set[str]:
@@ -46,12 +49,48 @@ def expr_text(node: ast.AST) -> str:
 
 
 def const_value(node: ast.AST):
-    if isinstance(node, ast.Constant) and isinstance(node.value, (str, int, float, bool, type(None))):
+    """返回字面量；不支持的表达式返回 `_UNSUPPORTED`（与字面量 None 区分）。"""
+    if isinstance(node, ast.Constant) and isinstance(
+        node.value, (str, int, float, bool, type(None))
+    ):
         return node.value
-    return None
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, (ast.USub, ast.UAdd))
+        and isinstance(node.operand, ast.Constant)
+        and isinstance(node.operand.value, (int, float))
+        and not isinstance(node.operand.value, bool)
+    ):
+        value = node.operand.value
+        return -value if isinstance(node.op, ast.USub) else value
+    return _UNSUPPORTED
 
 
-def parse_file(path: Path, models: dict, enums: dict, errors: list, enum_map: dict) -> None:
+def is_classvar(annotation: str) -> bool:
+    head = annotation.split("[", 1)[0].replace(" ", "")
+    return head in {"ClassVar", "typing.ClassVar"}
+
+
+def model_fields(node: ast.ClassDef) -> list[dict]:
+    fields = []
+    for item in node.body:
+        if not isinstance(item, ast.AnnAssign) or not isinstance(item.target, ast.Name):
+            continue
+        name = item.target.id
+        annotation = expr_text(item.annotation)
+        if name.startswith("_") or is_classvar(annotation):
+            continue
+        fields.append({"name": name, "annotation": annotation})
+    return fields
+
+
+def write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def parse_file(path: Path, entries: list[dict], errors: list) -> None:
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=str(path))
     except (SyntaxError, ValueError):
@@ -59,50 +98,101 @@ def parse_file(path: Path, models: dict, enums: dict, errors: list, enum_map: di
     rel = str(path.relative_to(PY_APP)).replace("\\", "/")
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
-            bases = base_names(node)
-            if any(h in b for b in bases for h in BASE_MODEL_HINTS) or any(
-                b.endswith("BaseModel") for b in bases
-            ):
-                fields = []
-                for item in node.body:
-                    if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                        fields.append({"name": item.target.id, "annotation": expr_text(item.annotation)})
-                    elif isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(
-                        item.targets[0], ast.Name
-                    ):
-                        fields.append({"name": item.targets[0].id, "annotation": "= " + expr_text(item.value)})
-                if fields:
-                    models[f"{rel}::{node.name}"] = fields
-            elif any(h in b for b in bases for h in ENUM_HINTS):
-                members = []
-                for item in node.body:
-                    if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(
-                        item.targets[0], ast.Name
-                    ):
-                        members.append({"name": item.targets[0].id, "value": const_value(item.value)})
-                    elif isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                        members.append({"name": item.target.id, "value": const_value(item.value)})
-                if members:
-                    enums[f"{rel}::{node.name}"] = members
-                    enum_map.setdefault(node.name, []).extend(m["value"] for m in members)
+            bases = sorted(base_names(node))
+            entries.append({
+                "rel": rel,
+                "name": node.name,
+                "bases": bases,
+                "fields": model_fields(node),
+                "is_enum": any(h in b for b in bases for h in ENUM_HINTS),
+                "members": enum_members(node),
+            })
         elif isinstance(node, ast.Call):
             fn = node.func.id if isinstance(node.func, ast.Name) else (
                 node.func.attr if isinstance(node.func, ast.Attribute) else ""
             )
             if any(h in fn for h in ERROR_HINTS):
-                texts = [const_value(a) for a in node.args if isinstance(const_value(a), str)]
-                texts += [const_value(k.value) for k in node.keywords
-                          if k.arg in ("detail", "message") and isinstance(const_value(k.value), str)]
+                texts = [v for v in (const_value(a) for a in node.args) if isinstance(v, str)]
+                texts += [v for v in (
+                    const_value(k.value) for k in node.keywords
+                    if k.arg in ("detail", "message")
+                ) if isinstance(v, str)]
                 for t in texts:
                     if t and t not in errors:
                         errors.append(t)
 
 
+def enum_members(node: ast.ClassDef) -> list[dict]:
+    members = []
+    for item in node.body:
+        if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(
+            item.targets[0], ast.Name
+        ):
+            name, value_node = item.targets[0].id, item.value
+        elif isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+            name, value_node = item.target.id, item.value
+        else:
+            continue
+        value = const_value(value_node)
+        member = {"name": name}
+        if value is _UNSUPPORTED:
+            member["value"] = None
+            member["expr"] = expr_text(value_node)
+        else:
+            member["value"] = value
+        members.append(member)
+    return members
+
+
+def is_model(name: str, by_name: dict, seen: set[str]) -> bool:
+    entry = by_name.get(name)
+    if not entry or name in seen:
+        return False
+    for base in entry["bases"]:
+        if any(h in base for h in BASE_MODEL_HINTS) or base.endswith("BaseModel"):
+            return True
+        if is_model(base, by_name, seen | {name}):
+            return True
+    return False
+
+
+def ordered_fields(name: str, by_name: dict, seen: set[str]) -> list[dict]:
+    entry = by_name.get(name)
+    if not entry or name in seen:
+        return []
+    out: list[dict] = []
+    for base in entry["bases"]:
+        out.extend(ordered_fields(base, by_name, seen | {name}))
+    out.extend(entry["fields"])
+    deduped, seen_names = [], set()
+    for field in out:
+        if field["name"] not in seen_names:
+            seen_names.add(field["name"])
+            deduped.append(field)
+    return deduped
+
+
 def build() -> dict:
-    models, enums, errors, enum_map = {}, {}, [], {}
+    entries: list[dict] = []
+    errors: list[str] = []
     files = sorted(p for p in PY_APP.rglob("*.py") if "__pycache__" not in str(p))
     for p in files:
-        parse_file(p, models, enums, errors, enum_map)
+        parse_file(p, entries, errors)
+
+    by_name = {e["name"]: e for e in entries}
+    models: dict[str, list[dict]] = {}
+    enums: dict[str, list[dict]] = {}
+    enum_map: dict[str, list] = {}
+    for e in entries:
+        key = f"{e['rel']}::{e['name']}"
+        if e["is_enum"]:
+            if e["members"]:
+                enums[key] = e["members"]
+                enum_map.setdefault(e["name"], []).extend(m["value"] for m in e["members"])
+        elif is_model(e["name"], by_name, set()):
+            fields = ordered_fields(e["name"], by_name, set())
+            if fields:
+                models[key] = fields
     return {
         "schema": 1,
         "source_files": len(files),
@@ -145,8 +235,7 @@ def main() -> int:
 
 def cmd_export() -> int:
     data = build()
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    write_text(OUT, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     s = data["stats"]
     print(f"OK 契约清单：{s['models']} 模型 / {s['enums']} 枚举 / {s['error_texts']} 异常文案"
           f"（扫描 {data['source_files']} 个 .py） -> {OUT}")
@@ -171,12 +260,12 @@ def cmd_model(name: str) -> int:
     d = load()
     hits = [(k, v) for k, v in d["models"].items() if k.split("::")[-1] == name]
     if not hits:
-        # 枚举也查一下
         for k, v in d["enums"].items():
             if k.split("::")[-1] == name:
                 print(f"枚举 {name} @ {k}")
                 for m in v:
-                    print(f"  {m['name']} = {m['value']!r}")
+                    shown = m.get("expr", repr(m["value"]))
+                    print(f"  {m['name']} = {shown}")
                 return 0
         print(f"未找到 {name}")
         return 1

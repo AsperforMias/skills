@@ -21,25 +21,44 @@ ROOT = rs_root()
 SNAPSHOT = ROOT / "output/schema_snapshot.json"
 REPO = crate_root() / "src/repo"
 
-# PG data_type -> 允许的 Rust 类型（按项目实际用法收敛，不做全量映射）。
+# PG data_type -> 允许的 Rust 类型（按 sqlx-postgres 的精确兼容性收敛）。
 ALLOWED = {
-    "smallint": {"i16", "i32"},
+    "smallint": {"i16"},
     "integer": {"i32"},
     "bigint": {"i64"},
     "text": {"String"},
     "character varying": {"String"},
     "character": {"String"},
-    "uuid": {"String"},
+    "uuid": {"Uuid", "uuid::Uuid"},
     "boolean": {"bool"},
-    "jsonb": {"Value"},
-    "json": {"Value"},
-    "numeric": {"Decimal", "f64", "i64"},
+    "jsonb": {"Value", "serde_json::Value"},
+    "json": {"Value", "serde_json::Value"},
+    "numeric": {"Decimal", "BigDecimal", "rust_decimal::Decimal", "bigdecimal::BigDecimal"},
     "double precision": {"f64"},
     "real": {"f32"},
     "date": {"NaiveDate"},
-    "timestamp without time zone": {"NaiveDateTime", "DateTime<Utc>"},
+    "timestamp without time zone": {"NaiveDateTime", "PrimitiveDateTime"},
     "timestamp with time zone": {"DateTime<Utc>"},
-    "ARRAY": {"Vec<String>", "Vec<i32>", "Value"},
+}
+# ARRAY 按 udt_name 收敛到 Vec<T>；serde_json::Value 不能解码 PG 数组。
+ARRAY_TYPES_BY_UDT = {
+    "_int2": {"Vec<i16>"},
+    "_int4": {"Vec<i32>"},
+    "_int8": {"Vec<i64>"},
+    "_text": {"Vec<String>"},
+    "_varchar": {"Vec<String>"},
+    "_bpchar": {"Vec<String>"},
+    "_uuid": {"Vec<Uuid>", "Vec<uuid::Uuid>"},
+    "_bool": {"Vec<bool>"},
+    "_numeric": {"Vec<Decimal>", "Vec<BigDecimal>", "Vec<rust_decimal::Decimal>",
+                 "Vec<bigdecimal::BigDecimal>"},
+    "_float4": {"Vec<f32>"},
+    "_float8": {"Vec<f64>"},
+    "_date": {"Vec<NaiveDate>"},
+    "_timestamp": {"Vec<NaiveDateTime>"},
+    "_timestamptz": {"Vec<DateTime<Utc>>"},
+    "_json": {"Vec<Value>", "Vec<serde_json::Value>"},
+    "_jsonb": {"Vec<Value>", "Vec<serde_json::Value>"},
 }
 
 # `try_get::<T, _>("col")` / `let x: T = row.try_get("col")` / `get::<T, _>("col")`
@@ -48,6 +67,13 @@ RE_LET = re.compile(
     r"let\s+\w+\s*:\s*([A-Za-z0-9_:<>, ]+?)\s*=\s*\w+\.(?:try_get|get)\s*\(\s*\"([a-z_][a-z0-9_]*)\""
 )
 RE_SCALAR = re.compile(r"let\s+\w+\s*:\s*([A-Za-z0-9_:<>, ]+?)\s*=\s*sqlx::query_scalar")
+RE_COUNT = re.compile(r"COUNT\s*\(\s*\*\s*\)", re.I)
+
+
+def allowed_types(column: dict) -> set[str]:
+    if column["type"] == "ARRAY":
+        return ARRAY_TYPES_BY_UDT.get(column.get("udt", ""), set())
+    return ALLOWED.get(column["type"], set())
 
 
 def norm_type(t: str) -> str:
@@ -95,8 +121,8 @@ def cmd_refresh() -> int:
 
     cols = asyncio.run(go())
     SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
-    SNAPSHOT.write_text(json.dumps({"columns": cols}, ensure_ascii=False, indent=1) + "\n",
-                        encoding="utf-8", newline="\n")
+    with SNAPSHOT.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"columns": cols}, ensure_ascii=False, indent=1) + "\n")
     tables = len({c["table"] for c in cols})
     print(f"OK 快照 {len(cols)} 列 / {tables} 表 -> {SNAPSHOT}")
     return 0
@@ -111,7 +137,8 @@ def load_snapshot() -> list[dict]:
 def collect_sites() -> list[dict]:
     sites = []
     for p in sorted(REPO.rglob("*.rs")):
-        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        lines = p.read_text(encoding="utf-8").splitlines()
+        for lineno, line in enumerate(lines, 1):
             for m in RE_TURBO.finditer(line):
                 sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
                               "rust": norm_type(m.group(1)), "column": m.group(2), "form": "turbofish"})
@@ -119,8 +146,15 @@ def collect_sites() -> list[dict]:
                 sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
                               "rust": norm_type(m.group(1)), "column": m.group(2), "form": "let"})
             for m in RE_SCALAR.finditer(line):
+                window = "\n".join(lines[lineno - 1:lineno + 3])
+                tail = window[m.start():]
+                # 只看到本次 query_scalar 的 SQL 参数，避免把下一条 query 的 COUNT(*) 算进来。
+                nxt = tail.find("query_scalar", m.end() - m.start())
+                if nxt != -1:
+                    tail = tail[:nxt]
+                column = "count(*)" if RE_COUNT.search(tail) else ""
                 sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
-                              "rust": norm_type(m.group(1)), "column": "count(*)", "form": "query_scalar"})
+                              "rust": norm_type(m.group(1)), "column": column, "form": "query_scalar"})
     return sites
 
 
@@ -133,6 +167,10 @@ def cmd_check(args) -> int:
     bad, ok, unknown, partial = [], 0, 0, 0
     for s in sites:
         col = s["column"]
+        if s["form"] == "query_scalar" and col != "count(*)":
+            # SQL 表达式不是 COUNT(*) 时，静态无法确定列类型。
+            unknown += 1
+            continue
         if col == "count(*)":
             # SQL COUNT(*) 恒为 int8；query_scalar 的目标类型必须是 i64。
             if unwrap_option(s["rust"]) not in {"i64"}:
@@ -145,7 +183,7 @@ def cmd_check(args) -> int:
             unknown += 1
             continue  # SQL 别名 / 表达式列，静态无法判定
         types = {c["type"] for c in candidates}
-        allowed = set().union(*(ALLOWED.get(t, set()) for t in types))
+        allowed = set().union(*(allowed_types(c) for c in candidates))
         if not allowed:
             unknown += 1
         elif unwrap_option(s["rust"]) in allowed:
@@ -176,7 +214,7 @@ def cmd_column(name: str) -> int:
     print(f"{name}: {len(cols)} 处")
     for c in cols[:40]:
         print(f"  {c['table']:38s} {c['type']:28s} nullable={c['nullable']}")
-    print(f"  -> 建议 Rust 类型: {sorted(set().union(*(ALLOWED.get(c['type'], set()) for c in cols))) or '未映射'}")
+    print(f"  -> 建议 Rust 类型: {sorted(set().union(*(allowed_types(c) for c in cols))) or '未映射'}")
     return 0
 
 

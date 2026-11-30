@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
 > 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。本门禁适用于参考侧任何可修的边界缺陷，不限于 HTTP 500；修复仍须编号、授权和双方各自提交，不能借迁移擅自改参考实现。
 

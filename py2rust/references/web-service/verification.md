@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
 > 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。项目已声明、当前可用的原生入口优先；Docker 与脚本只是示例，不构成安装或重建环境的要求。CI 受测 SHA、命令与选择集的证据仍按核心 §7。
 
@@ -11,7 +11,8 @@
 ```bash
 docker run --rm \
   -v "$(pwd):/project" -v "$ENV_FILE:/tmp/app.env:ro" \
-  -v cargo-home:/root/.cargo -v rustup-home:/root/.rustup \
+  -v cargo-home:/usr/local/cargo -v rustup-home:/usr/local/rustup \
+  -v target:/root/target \
   -w /project --add-host=host.docker.internal:host-gateway \
   -e CARGO_TARGET_DIR=/root/target -e CARGO_INCREMENTAL=0 \
   "$IMAGE" sh -c '. /root/.cargo/env; cargo test --target <triple> -p <crate>'
@@ -20,6 +21,7 @@ docker run --rm \
 要点：
 
 - `.env` 只读挂载，容器内生成把 `localhost` 换成 `host.docker.internal` 的临时副本，不改原文件、不打印凭据。
+- 缓存卷要挂到镜像自己的 `CARGO_HOME` / `RUSTUP_HOME`（官方 `rust` 镜像是 `/usr/local/cargo`、`/usr/local/rustup`；换镜像时用 `FSC_CARGO_HOME_IN` / `FSC_RUSTUP_HOME_IN` 覆盖）。
 - 用**独立 target 目录**（命名卷）避开 IDE 语言服务器的并发检查，同时让增量产物跨容器复用：冷编译几分钟，挂卷后稳态几秒。
 - 构建期临时文件的删除发生在容器 Linux 文件系统，不落宿主回收站。宿主直接跑 cargo 时，删除可能被本机删除保护转成回收站条目。
 - 提供统一入口：`test`（可带测试套名做定向）/ `test-changed` / `check` / `clippy` / `fmt`（只读检查）/ `serve`。**格式化写回在宿主机跑**。
@@ -41,21 +43,21 @@ docker run --rm \
 
 判据：`parity_diff.py` 只按 `<name>.py.txt` / `<name>.rs.txt` 文件名配对，不关心响应来源。于是：
 
-1. `record` —— 从一次覆盖全部 case 的实时双跑产物，把 Python 响应冻结到基线目录，写 `manifest.json`（case 集合、文件哈希、契约指纹、库指纹）。
+1. `record` —— 从一次覆盖全部 case 的实时双跑产物，把 Python 响应冻结到基线目录，写 `manifest.json`（case 集合、文件哈希、契约指纹、库指纹；`testclient` 提升时另记装配 router 数）。
 2. `check` —— 校验基线完整性；契约指纹变了就提示重录；库指纹只 WARN（统计值会变）。
 3. `parity.sh --replay` —— 跳过 Python 探活与请求，复制冻结的 `*.py.txt`，只打 Rust 侧生成 `*.rs.txt`，复用同一个 diff 判定。
 4. 实时双跑降级为**批次收尾一次门禁**。
 
-重录触发条件：case 契约变更、Python 侧有契约相关提交、库漂移造成成片差异。重录两条路：从新一次实时双跑导入，或进程内 ASGI 装配录制（不启服务；鉴权依赖不覆盖以保留 401 契约；与基线零差异才允许提升）。
+重录触发条件：case 契约变更、Python 侧有契约相关提交、库漂移造成成片差异。重录两条路：从新一次实时双跑导入，或进程内 ASGI 装配录制（不启服务；鉴权依赖不覆盖以保留 401 契约；与基线零差异才允许提升）。进程内录制通过 `FSC_TESTCLIENT_HOOK` 加载项目适配模块，模块的 `build_app(session_factory, cfg)` 返回 `(app, loaded, failed)`；脚本本身不硬编码应用内部导入。
 
 **重录的两条纪律**：
 
 1. **零差异才晋升**。新录的基线必须与旧基线逐 case 一致（Python 侧确实改了契约时才允许出现预期内的差异，并逐条说明）。有意外差异说明录制环境变了（装配的 router 少了、依赖覆盖错了、库被并行会话写过），直接晋升会把错误固化成契约。
-2. **核对装配数**。进程内录制要先确认「装配进来的 router 条数」与上次一致；某些模块在特定平台下 import 失败会让装配数悄悄变少，表现是**一批 401 case 被录成 404**（依赖没挂上 → 走了别的分支）。这类错误看起来「基线更新成功」，实际是假基线。
+2. **核对装配数**。进程内录制要先确认「装配进来的 router 条数」与上次一致；脚本把该数写进 manifest，下次录制不一致时拒绝 `--promote`。某些模块在特定平台下 import 失败会让装配数悄悄变少，表现是**一批 401 case 被录成 404**（依赖没挂上 → 走了别的分支）。这类错误看起来「基线更新成功」，实际是假基线。
 
 **限制**：进程内录制会真实执行 GET 详情接口并使浏览量 +1，可能污染其它批次 golden。默认基线仍用真实服务产物；易变字段必须登记 `ignore_fields`。
 
-**集合语义的数组**：两侧 `array_agg` 都无 `ORDER BY` 时，顺序由执行计划决定，没有契约意义。`parity_diff.py` 对**登记过的键**递归排序后比较（元素完整性仍逐个校验）；新增这类键要同步登记，否则会周期性冒假 A 类差异。反过来，如果 Python 侧后来加了 `ORDER BY`，那是契约变更，要移除对应归一化。
+**集合语义的数组**：两侧 `array_agg` 都无 `ORDER BY` 时，顺序由执行计划决定，没有契约意义。只有 case 用 `unordered_arrays` **显式登记的 payload 路径**才会递归排序后比较（元素完整性仍逐个校验）；新增这类数组要同步登记，否则会周期性冒假 A 类差异。反过来，如果 Python 侧后来加了 `ORDER BY`，那是契约变更，要移除对应归一化。
 
 **环境注意**：某些环境把文件删除劫持成「移到回收站」，脚本应只覆盖同名文件、只消费 manifest 列出的条目，全程不删文件。
 

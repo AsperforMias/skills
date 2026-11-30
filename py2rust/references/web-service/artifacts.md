@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
 > 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。通用证据分类、强制 Rust、真实入口身份与性能判据仍按 py2rust 核心 §3 / §7 / §8；本文件只补该栈细节。目标项目已有约定优先于本专档模板。非 JSON 产物仍须遵守核心 §8 的无损比较与规范化登记规则。
 
@@ -13,7 +13,7 @@
 1. **不比对二进制等价，比对「语义产物」**：xlsx 回读成单元格矩阵比、zip 解成条目名清单比、HTML 归一化后逐字节比。容器时间戳、压缩算法差异等不影响语义的部分不要求字节相同。
 2. **先让两侧产出在同一可比较形态**：用同一个库回读（例如两侧 xlsx 都用同一个 reader），避免「用写侧的库读、读侧的库读」造成假差异。
 3. **差异必须可定位到「第几格 / 第几条 / 第几个字节」**：只报「文件不一样」等于没报。
-4. **不模仿 Python 自身链路的精度损失**：如果 Python 经 `pandas → openpyxl` 写数字只保留 16 位有效数字，那是 Python 的缺陷，Rust 按全精度写；比对时用容差并把 ULP 差单独统计出来，而不是让 Rust 也去截断。
+4. **保留 Python 参考值**：如果 Python 经 `pandas → openpyxl` 写数字只保留 16 位有效数字，Rust 仍按契约精度输出；把参考值替换成不同值的归一化属于有损变更，必须经用户批准并登记，不能因为落在容差内就视为通过。容差只吸收同一数值的二进制表示差，不接纳不同的业务值。
 
 ## 2. xlsx：逐格对照
 
@@ -28,6 +28,7 @@ a = list(load_workbook(py_path, data_only=True).active.iter_rows(values_only=Tru
 b = list(load_workbook(rs_path, data_only=True).active.iter_rows(values_only=True))
 assert len(a) == len(b), f"行数 {len(a)} != {len(b)}"
 for r, (ra, rb) in enumerate(zip(a, b), 1):
+    assert len(ra) == len(rb), f"({r}) 列数 {len(ra)} != {len(rb)}"
     for c, (x, y) in enumerate(zip(ra, rb), 1):
         if isinstance(x, float) and isinstance(y, float):
             if not math.isclose(x, y, rel_tol=1e-15):
@@ -39,7 +40,7 @@ for r, (ra, rb) in enumerate(zip(a, b), 1):
 要点：
 
 - 每个赛项 / 每种报表都要有 case；覆盖空结果、单行、多行、含中文、含浮点、含弃赛 / 过滤行。
-- 浮点用 `math.isclose(rel_tol=1e-15)` 并**单独统计 `ulp=N`**，让「精度损失」成为可见证据而不是被容差悄悄吞掉。
+- 浮点用 `math.isclose(rel_tol=1e-15)` 并**单独统计 `ulp=N`**，让「精度损失」成为可见证据而不是被容差悄悄吞掉；容差内也不是「可以换成任意不同值」，契约值仍以 Python 参考值为准。
 - **过滤条件差异**是常见契约怪癖：分页列表可能排除弃赛行，导出接口不排除。两侧要分别记 SQL 布尔参数，不能因为「都是同一个报表」就复用一份查询。
 - 日期、数字格式（千分位、百分比）要按**单元格值 + 显示格式**分别确认，别只看值。
 
@@ -50,16 +51,17 @@ for r, (ra, rb) in enumerate(zip(a, b), 1):
 ```python
 import zipfile
 za, zb = zipfile.ZipFile(py_path), zipfile.ZipFile(rs_path)
-na, nb = za.namelist(), zb.namelist()
-assert na == nb, f"条目名不同: {set(na) ^ set(nb)}"
-for name in na:
-    assert za.read(name) == zb.read(name), f"内容不同: {name}"
+ia, ib = za.infolist(), zb.infolist()
+assert len(ia) == len(ib), f"条目数不同: {len(ia)} != {len(ib)}"
+for x, y in zip(ia, ib):
+    assert x.filename == y.filename, f"条目名不同: {x.filename} != {y.filename}"
+    assert za.read(x) == zb.read(y), f"内容不同: {x.filename}"
 ```
 
 要点：
 
 - 文件路径的构造规则（前缀、赛事 / 车队 ID、中文文件名、后缀）要**逐字符对齐**，这是最常出错的地方。
-- 若条目顺序在契约上无意义，按集合比并登记；有顺序意义就严格逐条比。
+- 若条目顺序在契约上无意义，按集合比并登记，但**保留重名条目的重数**；有顺序意义就严格逐条比。按名字查 `read(name)` 会吞掉重名条目，必须按 `ZipInfo` 逐个比较。
 - 空 zip、单文件 zip、含中文 / 空格文件名的 zip 都要有 case。
 
 ## 4. HTML / 文本：逐字节或归一化后逐字节
