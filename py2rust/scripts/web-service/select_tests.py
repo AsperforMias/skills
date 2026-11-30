@@ -100,8 +100,9 @@ def select(files: list[str]) -> tuple[list[str], list[str], bool]:
         if Path(f).name in GLOBAL_FILES:
             return ALL_TESTS, [f"公共层改动 {f} -> 全量"], True
         if rel.startswith("tests/"):
-            if "/parity/" in rel or "/golden/" in rel:
-                reasons.append(f"{f} -> 双跑/golden 资产，不触发 cargo test（改跑 parity --replay）")
+            if rel.startswith("tests/parity/"):
+                # parity case 只被双跑脚本读取；golden 由 cargo test 断言，不在此列。
+                reasons.append(f"{f} -> 双跑资产，不触发 cargo test（改跑 parity --replay）")
                 continue
             if "/common/" in rel:
                 consumers = common_consumers()
@@ -116,7 +117,10 @@ def select(files: list[str]) -> tuple[list[str], list[str], bool]:
                 return ALL_TESTS, [f"tests/ 公共资源改动 {f} -> 全量"], True
             continue
         if not rel.startswith("src/"):
-            continue
+            if rel.endswith(".md"):
+                continue
+            # migrations / templates / .sqlx 等会被编译期宏或运行时读取，无法定向。
+            return ALL_TESTS, [f"crate 内非源码改动 {f} -> 全量"], True
         # src/<layer>/<domain>/... 或 src/<layer>/<domain>.rs
         parts = rel.split("/")
         if len(parts) < 3:
