@@ -65,14 +65,15 @@
 
 实现：新增 `exact_path` 与 `exact_directory`，把“必须精确拼写”的路径统一交给 `disk_entry` 逐段比较，两个平台给出同一个结论：
 
-- 缺失与拼写不符分开报。前者沿用 `missing LICENSE for standalone distribution`，后者报 `case differs from on-disk spelling: <磁盘上的写法>`，不再让两个平台各说一句。
-- 拼错的文件不再同时算孤儿：`UNREFERENCED_ALLOWED` 增加按 casefold 比较的对照表，因为拼写缺陷已由分发检查指名，重复报成 `unreferenced file` 会把“拼错了”说成“没人引用”。
+- 缺失与拼写不符分开报。前者沿用 `missing LICENSE for standalone distribution`，后者报 `case differs from on-disk spelling: <磁盘上的写法>`，不再让两个平台各说一句。遍历一路走到最终文件再判定，所以只有大小写不同的父目录（例如包内 `Agents/` 而 `openai.yaml` 本就不存在）不会被当成“可选文件拼错了”。
+- 拼错的文件不再同时算孤儿，但豁免只覆盖分发检查判定的那一个文件（按磁盘上的实际路径）：大小写敏感盘上与正确的 `LICENSE` 并存的另一个 `license` 属于多余文件，仍照常报 `unreferenced file`。
+- 仓库根 `LICENSE` 拼写不符报一条 `LICENSE case differs from on-disk spelling: …`，不再静默跳过许可证对照——改动前这条对照在大小写不敏感盘上执行、在 Linux 上跳过，结论本来就随平台变。
 - 目录链接落到没有入口文档的目录时，目录内的文件由那条 `directory link has no index.md or SKILL.md` 认领，可达性遍历把这些文件记为已交代，不再逐个报孤儿。
 - README 交叉核对：`README.md` 只要链接了任意一个包入口，就必须链接全部包入口，否则报 `skill package is not announced in README.md`。反向（README 声明了不存在的包）已由链接检查报 `missing link target`，所以加这一条即闭合了“声明与产物”的两个方向。
 
 边界：核对只覆盖校验器自己要求的路径；包内其余文件的拼写仍由链接检查覆盖，只在正文提及的文件名依旧人工核对。README 一个包都不链接时不做核对，以免把与技能无关的 README 判成缺陷。`docs/architecture.md` 的“三个入口”表述与 `docs/source-manifest.json` 的条目不在自动核对范围内，仍属人工项。
 
-本地结果：`scripts/validate.py` 三个包 PASS；`unittest` 65 项通过（软链用例在无权限环境跳过 1 项）；`ruff check`、`ruff format --check` 与 `scripts.package` 通过。远端 CI 结果以推送后的 run 为准。
+本地结果：`scripts/validate.py` 三个包 PASS；`unittest` 68 项，通过 67 项（大小写敏感才能构造的“两个拼写并存”用例在大小写不敏感盘上跳过；软链用例在无权限环境同样跳过）；`ruff check`、`ruff format --check` 与 `scripts.package` 通过。远端 CI 结果以推送后的 run 为准。
 
 ## 尚未覆盖
 

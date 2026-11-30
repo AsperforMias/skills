@@ -454,6 +454,37 @@ class PackageValidationTests(unittest.TestCase):
         )
         self.assertEqual([], validate(self.root))
 
+    def test_absent_optional_file_is_not_reported_as_mis_cased(self):
+        # A mis-cased `Agents/` directory matches the optional UI path by case only. The walk
+        # now reaches the file, so an absent `openai.yaml` stays absent instead of being
+        # reported as a mis-cased one.
+        agents = self.skill / "Agents"
+        agents.mkdir()
+        (agents / "notes.md").write_text("# Notes\n", encoding="utf-8")
+        self.write_skill("Read [notes](Agents/notes.md).\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_mis_cased_root_license_is_reported(self):
+        # Skipping the comparison silently also hid this: the same tree compared licenses on
+        # macOS and skipped the comparison on Linux.
+        (self.root / "LICENSE").rename(self.root / "license")
+        self.assertEqual(
+            ["LICENSE case differs from on-disk spelling: license"], validate(self.root)
+        )
+
+    def test_a_separate_mis_cased_file_is_still_reported(self):
+        # `LICENSE` and `license` coexist only where case matters. The spelling exemption
+        # covers the file the distribution check rejected, not every file whose name folds
+        # to the same string.
+        probe = self.skill / "case-probe"
+        probe.write_text("", encoding="utf-8")
+        folds = (self.skill / "CASE-PROBE").exists()
+        probe.unlink()
+        if folds:
+            self.skipTest("this filesystem folds case, so both spellings cannot coexist")
+        (self.skill / "license").write_text("Extra copy\n", encoding="utf-8")
+        self.assertEqual(["sample-skill: unreferenced file: license"], validate(self.root))
+
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()
         another = self.root / "another-skill"

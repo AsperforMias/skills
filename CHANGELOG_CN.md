@@ -21,7 +21,7 @@
 - apache-dubbo-go profile 的三条过期事实标明使其失效的上游提交，并把串行 Integration Test 的端口冲突记为 CI 抖动（#29）。
 - 入口文件名大小写与 `SKILL.md` 不符时在所有平台都报错，不再静默跳过其 frontmatter 检查或误报缺少入口（#30）。
 - 归档构建器缺少依赖时按真实模块名报错，不再是 `No module named 'validate'`（#31）。
-- `LICENSE`、`NOTICE`、`agents/openai.yaml` 与 `references`/`agents`/`assets` 标记目录改为按目录项解析：拼写不符的分发文件在两个平台都只报一条，不再本地通过、Linux 失败（#40）。
+- `LICENSE`、`NOTICE`、`agents/openai.yaml` 与 `references`/`agents`/`assets` 标记目录改为按目录项解析：拼写不符的分发文件在两个平台都只报一条，不再本地通过、Linux 失败；仓库根 `LICENSE` 拼写不符也照报，不再静默跳过许可证对照（#40）。
 - 目录链接没有入口文档时只报一条：目录内的文件由这条结论认领，不再重复报成孤儿（#40）。
 - `README.md` 只要声明了任意一个包就必须声明全部包；拼错的分发文件不再同时被判成孤儿（#40）。
 

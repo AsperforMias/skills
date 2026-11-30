@@ -21,9 +21,6 @@ REQUIRED_DISTRIBUTION_FILES = ("LICENSE", "NOTICE")
 # Optional UI metadata that the host reads directly, so it needs no inbound link either.
 OPTIONAL_UI_FILE = "agents/openai.yaml"
 UNREFERENCED_ALLOWED = frozenset({*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE})
-# A mis-cased distribution file is one defect, reported once by the distribution check; the
-# folded set keeps the same file from also reading as an orphan under another spelling.
-UNREFERENCED_ALLOWED_FOLDED = frozenset(name.casefold() for name in UNREFERENCED_ALLOWED)
 
 # Subdirectories that mark a directory as a skill package missing its entrypoint.
 MARKER_DIRECTORIES = ("references", "agents", "assets")
@@ -235,20 +232,27 @@ def exact_path(base, relative):
     instead of calling `exists()` makes a mis-cased file absent on every platform: without
     this, the same tree passes on a case-insensitive filesystem and fails on Linux, and the
     failure is the one a macOS contributor can never reproduce locally.
+
+    The walk keeps going past a mis-cased component, so absence is decided by the file the
+    path ends at. Stopping at the first mismatch would report a spelling defect for an
+    optional file that is simply not there, because a mis-cased parent directory such as
+    `Agents/` matches the name only by case.
     """
     current = base
     parts = PurePosixPath(relative).parts
+    mismatch = None
     for index, part in enumerate(parts):
         child, spelling = disk_entry(current, part)
         if child is None:
             return None, MISSING
-        if spelling is not None:
-            shown = PurePosixPath(*parts[:index], spelling).as_posix()
-            return None, f"case differs from on-disk spelling: {shown}"
+        if mismatch is None and spelling is not None:
+            mismatch = PurePosixPath(*parts[:index], spelling).as_posix()
         current = child
     if not current.is_file():
         # A directory with that exact name is not the distribution file either.
         return None, MISSING
+    if mismatch is not None:
+        return None, f"case differs from on-disk spelling: {mismatch}"
     return current, None
 
 
@@ -262,6 +266,25 @@ def exact_directory(base, name):
     """
     child, spelling = disk_entry(base, name)
     return child is not None and spelling is None and child.is_dir()
+
+
+def mis_cased_distribution_files(package):
+    """On-disk paths of distribution files that are present but spelled wrong.
+
+    The distribution checks already report each of these once as a spelling defect, so the
+    unreferenced check must not report the same file again as an orphan. Only the exact
+    on-disk path is exempt: where case matters, a separate `license` file next to a correct
+    `LICENSE` is a different file that nothing references, and it stays reported.
+    """
+    exempt = set()
+    for name in (*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE):
+        _, problem = exact_path(package, name)
+        if problem is None or problem == MISSING:
+            continue
+        candidate, _ = disk_path(package, name)
+        if candidate is not None and candidate.is_file():
+            exempt.add(candidate.relative_to(package).as_posix())
+    return exempt
 
 
 def markdown_documents(root):
@@ -396,6 +419,12 @@ def validate(root):
                 exact_directory(directory, marker) for marker in MARKER_DIRECTORIES
             ):
                 errors.append(f"{directory.name}: missing SKILL.md entrypoint")
+    # The root license is what every package copies from, so a mis-cased spelling is
+    # reported once here rather than silently skipping the comparison below: before this,
+    # the comparison ran on a case-insensitive filesystem and not on Linux.
+    repo_license, repo_license_problem = exact_path(root, "LICENSE")
+    if repo_license_problem is not None and repo_license_problem != MISSING:
+        errors.append(f"LICENSE {repo_license_problem}")
     if not entries:
         return errors + ["No skill entrypoints found"]
     documents = sorted(markdown_documents(root))
@@ -455,8 +484,7 @@ def validate(root):
             elif problem is not None:
                 errors.append(f"{package.name}: {filename} {problem}")
         license_path, license_problem = distribution["LICENSE"]
-        repo_license, repo_problem = exact_path(root, "LICENSE")
-        if license_problem is None and repo_problem is None:
+        if license_problem is None and repo_license_problem is None:
             texts = {}
             for path in (repo_license, license_path):
                 try:
@@ -503,15 +531,12 @@ def validate(root):
         if reached is None:
             continue
         package = entry.parent
+        exempt = mis_cased_distribution_files(package)
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
             if not path.is_file() or hidden_segment(relative):
                 continue
-            if (
-                relative in UNREFERENCED_ALLOWED
-                or relative.casefold() in UNREFERENCED_ALLOWED_FOLDED
-                or path in reached
-            ):
+            if relative in UNREFERENCED_ALLOWED or relative in exempt or path in reached:
                 continue
             errors.append(f"{package.name}: unreferenced file: {relative}")
     anchor_cache = {}
