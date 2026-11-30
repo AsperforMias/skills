@@ -19,15 +19,21 @@ except ModuleNotFoundError as exc:
 
 # Fixed archive metadata: the same tree must produce the same bytes on Linux and Windows,
 # so a build timestamp, the host platform or the host permission bits may not leak in.
+# Member order is the case-sensitive POSIX path order; members are stored, not deflated.
 ARCHIVE_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 ARCHIVE_FILE_MODE = 0o100644 << 16
 ARCHIVE_CREATE_SYSTEM = 3  # Unix, recorded identically on every runner.
+# Deflate output depends on the zlib behind it: the official Windows Python 3.14 is built
+# against zlib-ng, whose bytes differ from zlib, and any other platform or version may differ
+# again. A skill package is small (about 1.1 MB uncompressed for all three), so the build
+# stores the members and gains byte-for-byte determinism across every matrix leg.
+ARCHIVE_COMPRESSION = zipfile.ZIP_STORED
 
 
 def archive_entry(name):
     """Describe one archive member with metadata that does not depend on the machine."""
     entry = zipfile.ZipInfo(filename=name, date_time=ARCHIVE_TIMESTAMP)
-    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.compress_type = ARCHIVE_COMPRESSION
     entry.external_attr = ARCHIVE_FILE_MODE
     entry.create_system = ARCHIVE_CREATE_SYSTEM
     return entry
@@ -46,11 +52,16 @@ def build_packages(root, output):
         if output.is_relative_to(package):
             raise ValueError("Output must be outside skill directories")
         # Hidden files and directories are editor and tooling artifacts: the validator
-        # ignores them, so the archive must not ship them either.
+        # ignores them, so the archive must not ship them either. Sorting compares the POSIX
+        # path text: comparing Path objects is case-insensitive on Windows, where `agents/`
+        # would then sort before `LICENSE` and change the member order.
         files = sorted(
-            path
-            for path in package.rglob("*")
-            if path.is_file() and not hidden_segment(path.relative_to(root))
+            (
+                path
+                for path in package.rglob("*")
+                if path.is_file() and not hidden_segment(path.relative_to(root))
+            ),
+            key=lambda path: path.relative_to(root).as_posix(),
         )
         if any(
             path.is_symlink() and not hidden_segment(path.relative_to(root))
@@ -58,7 +69,7 @@ def build_packages(root, output):
         ):
             raise ValueError(f"{package.name}: distribution must not contain symlinks")
         archive_path = output / f"{package.name}.zip"
-        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(archive_path, "w", compression=ARCHIVE_COMPRESSION) as archive:
             for path in files:
                 name = path.relative_to(root).as_posix()
                 archive.writestr(archive_entry(name), path.read_bytes())

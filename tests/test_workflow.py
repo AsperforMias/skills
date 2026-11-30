@@ -173,6 +173,24 @@ class CheckoutDefinitionTests(unittest.TestCase):
         self.assertEqual(0, step["with"]["fetch-depth"])
 
 
+class ReproducibilityJobTests(unittest.TestCase):
+    def test_summary_job_compares_every_matrix_leg(self):
+        # Fixed metadata only pays off if CI proves it: one job must collect the four legs'
+        # SHA256SUMS and diff them, which needs `actions: read` to list the run's artifacts.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual("read", workflow["permissions"]["actions"])
+        job = workflow["jobs"]["identical"]
+        self.assertEqual("validate", job["needs"])
+        steps = job["steps"]
+        compare = next(s for s in steps if "SHA256SUMS" in s.get("run", ""))
+        download = next(
+            s for s in steps if str(s.get("uses", "")).startswith("actions/download-artifact@")
+        )
+        self.assertEqual("skills-*", download["with"]["pattern"])
+        # The exact command, not the word "diff": the error text "differs" would satisfy that.
+        self.assertIn('diff -u "${legs[0]}/SHA256SUMS" "$leg/SHA256SUMS"', compare["run"])
+
+
 class PushStepDefinitionTests(unittest.TestCase):
     """Read the workflow itself, so a regression cannot hide behind a copied shell script."""
 
