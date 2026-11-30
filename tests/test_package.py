@@ -1,15 +1,81 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the actual package builder and the zip files consumed by users."""
 
+import builtins
 import hashlib
+import importlib.util
 import os
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from scripts.package import build_packages
 from scripts.validate import validate
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+
+def load_package_module(block):
+    """Run scripts/package.py as a fresh module while `block` decides which imports fail.
+
+    `block` receives the dotted module name and returns the ModuleNotFoundError to raise, or
+    None to delegate to the real `__import__`. The validator is dropped from `sys.modules`
+    first, so loading the module really imports it again instead of reusing the copy the
+    test suite already holds.
+    """
+    real_import = builtins.__import__
+
+    def importing(name, globals=None, locals=None, fromlist=(), level=0):
+        failure = block(name)
+        if failure is not None:
+            raise failure
+        return real_import(name, globals, locals, fromlist, level)
+
+    spec = importlib.util.spec_from_file_location(
+        "package_under_test", REPOSITORY / "scripts" / "package.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    with (
+        mock.patch.dict(sys.modules),
+        mock.patch("builtins.__import__", importing),
+    ):
+        for name in ("scripts", "scripts.validate", "validate"):
+            sys.modules.pop(name, None)
+        spec.loader.exec_module(module)
+    return module
+
+
+class ImportFallbackTests(unittest.TestCase):
+    def test_missing_dependency_keeps_its_own_name(self):
+        # The fallback used to catch every ModuleNotFoundError, so a missing `yaml` surfaced
+        # as "No module named 'validate'" and pointed at the wrong module.
+        def block(name):
+            if name == "yaml":
+                return ModuleNotFoundError("No module named 'yaml'", name="yaml")
+            return None
+
+        with self.assertRaises(ModuleNotFoundError) as caught:
+            load_package_module(block)
+        self.assertEqual("yaml", caught.exception.name)
+
+    def test_direct_execution_falls_back_to_the_sibling_validator(self):
+        # `python scripts/package.py` cannot import the `scripts` package; the module must
+        # then load the validator next to it on disk.
+        def block(name):
+            if name.startswith("scripts"):
+                return ModuleNotFoundError("No module named 'scripts'", name="scripts")
+            return None
+
+        scripts = REPOSITORY / "scripts"
+        with mock.patch.object(sys, "path", [str(scripts), *sys.path]):
+            module = load_package_module(block)
+        self.assertTrue(callable(module.build_packages))
+        self.assertEqual(
+            scripts / "validate.py", Path(module.validate.__code__.co_filename).resolve()
+        )
 
 
 class DistributionTests(unittest.TestCase):
