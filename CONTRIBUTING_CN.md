@@ -21,6 +21,6 @@
 
 必需工作流会在 Linux、Windows 以及 Python 3.11、3.14 组合上运行这些门禁。PR 按准确的 head 和 base 提交检查，推送按完整推送区间检查。CI 会保留分发包七天，便于审阅。
 
-`main` 由 `main-protection` ruleset 保护：改动只能通过 PR 进入，且该 PR 必须通过四个 `validate` 检查——`validate (ubuntu-latest, 3.11)`、`validate (ubuntu-latest, 3.14)`、`validate (windows-latest, 3.11)`、`validate (windows-latest, 3.14)`；禁止删除分支与非快进推送，仓库管理员保留 bypass 角色，用于发布与事故处理。
+`main` 由 `main-protection` ruleset 保护：改动只能通过 PR 进入，且该 PR 必须通过四个 `validate` 检查——`validate (ubuntu-latest, 3.11)`、`validate (ubuntu-latest, 3.14)`、`validate (windows-latest, 3.11)`、`validate (windows-latest, 3.14)`，以及汇总检查 `Archives are byte-identical across the matrix`；禁止删除分支与非快进推送，仓库管理员保留 bypass 角色，用于发布与事故处理。
 
 除明确另行说明外，贡献按 Apache-2.0 提交，且必须是有权贡献的内容。本仓库不建立 ASF CLA 流程，也不要求 ASF committer 身份。维护者审查行为与范围，CI 通过不自动授权合并。

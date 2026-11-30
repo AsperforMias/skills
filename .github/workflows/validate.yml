@@ -81,7 +81,7 @@ jobs:
             echo "== $leg"
             cat "$leg/SHA256SUMS"
             if ! diff -u "${legs[0]}/SHA256SUMS" "$leg/SHA256SUMS"; then
-              echo "::error file=$leg/SHA256SUMS::$leg differs from ${legs[0]}"
+              echo "::error::$leg differs from ${legs[0]}"
               status=1
             fi
           done

@@ -154,13 +154,13 @@ class ReproducibilityJobTests(unittest.TestCase):
         job = workflow["jobs"]["identical"]
         self.assertEqual("validate", job["needs"])
         steps = job["steps"]
+        compare = next(s for s in steps if "SHA256SUMS" in s.get("run", ""))
         download = next(
             s for s in steps if str(s.get("uses", "")).startswith("actions/download-artifact@")
         )
         self.assertEqual("skills-*", download["with"]["pattern"])
-        self.assertTrue(
-            any("SHA256SUMS" in s.get("run", "") and "diff" in s.get("run", "") for s in steps)
-        )
+        # The exact command, not the word "diff": the error text "differs" would satisfy that.
+        self.assertIn('diff -u "${legs[0]}/SHA256SUMS" "$leg/SHA256SUMS"', compare["run"])
 
 
 class PushStepDefinitionTests(unittest.TestCase):
