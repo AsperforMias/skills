@@ -2,8 +2,8 @@
 # 用途：契约清单导出 —— 从 Python 源码**纯 AST 静态解析** Pydantic 响应模型字段声明序、
 #       枚举成员、异常文案，产出 output/contract.json，供 Rust 侧字段序 / 枚举映射 /
 #       400-404 文案核对（项目反复踩过「id 末位声明序」「非法枚举文案」的坑）。
-# 红线：**零 import、零执行** Python 业务模块（NEVER 导入 app.main，避免 lifespan
-#       触发 PGMQ 写副作用 架构决策）；只读源码文本，不改 Python 项目任何文件。
+# 红线：**零 import、零执行** Python 业务模块（不导入应用入口，避免 lifespan
+#       触发队列消费等写副作用）；只读源码文本，不改 Python 项目任何文件。
 # 命令：
 #   python scripts/export_contract.py export    # 生成 output/contract.json
 #   python scripts/export_contract.py summary   # 摘要统计

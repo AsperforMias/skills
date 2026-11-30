@@ -9,7 +9,7 @@ from pathlib import Path
 
 from _config import load_cases
 
-# 传输层头一律忽略（验证文档 §5 允许忽略项）。
+# 传输层头与契约无关，一律忽略。
 IGNORED_HEADERS = {"date", "server", "content-length", "connection", "keep-alive"}
 # 有契约意义的响应头：至少覆盖文件下载与跳转。case 可用 ignore_headers 显式剔除。
 MEANINGFUL_HEADERS = {"content-type", "content-disposition", "location", "set-cookie"}

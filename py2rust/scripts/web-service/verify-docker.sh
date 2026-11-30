@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # 用途：在 Docker 容器内跑 Rust 构建 / 测试 / 自检。
 #       ★ 关键：CARGO_TARGET_DIR 指向容器内部文件系统（命名卷），源码卷只读写源码，
-#       构建期临时文件的删除全部发生在容器 Linux 文件系统，不落到宿主机缓存 / 回收站。
-#       宿主直接跑 cargo 时，删除可能被本机删除保护转成回收站条目——本示例统一走本脚本；
+#       构建期海量临时文件的写入与删除都留在容器内，不经过宿主机的文件监控、杀毒或删除保护。
 #       项目已有可用的容器入口时，优先复用该入口。
 # 用法：
 #   bash scripts/verify-docker.sh test             # 全量 cargo test
@@ -101,7 +100,7 @@ esac
 CACHE=${FSC_NO_CACHE:-0}
 TARGET_VOL_ARGS=()
 if [ "$CACHE" != "1" ]; then TARGET_VOL_ARGS=(-v "${FSC_TARGET_VOLUME:-rs-mig-target}:/root/target"); fi
-# 卷在容器 Linux 文件系统内，增量产物不落宿主回收站，故默认开启增量。
+# 增量产物留在 target 卷里跨容器复用，默认开启；冷全量 / 大改后重链用 FSC_INCREMENTAL=0。
 INCREMENTAL=${FSC_INCREMENTAL:-1}
 
 # 容器内把 .env 的 localhost/127.0.0.1 换成 host.docker.internal（只写容器 /tmp，不改原文件）。

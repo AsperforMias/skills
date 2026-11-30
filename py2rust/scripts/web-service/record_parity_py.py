@@ -4,8 +4,8 @@
 #       基线冻结后由 parity.sh --replay 只打 Rust 侧，复用 parity_diff.py 对比。
 # 红线（见 verification.md）：不导入 app.main、不启动 Python 服务、不改 Python 源码、
 #       不发写接口、不打印任何凭据/token 值。
-# 环境：本机 Python 的 os.remove 会被 safe-delete 垫片劫持进回收站，
-#       故本脚本**永不删除文件**，只覆盖同名文件；replay 只消费 manifest 列出的条目。
+# 文件：本脚本只覆盖同名文件、不删除旧文件；基线目录可能残留历史文件，
+#       replay 只消费 manifest 列出的条目。
 # 命令：
 #   python scripts/record_parity_py.py record [--from-run <output/parity/<run>>]
 #   python scripts/record_parity_py.py check
@@ -24,13 +24,12 @@ import re
 import shutil
 import sys
 
-from _config import env_file, load_cases, py_ref, rs_root
+from _config import env_file, load_cases, py_ref, rs_root  # py_ref 只在 testclient 解析
 from datetime import datetime, timezone
 from parity_diff import apply_case_normalization, compare_headers, parse_raw
 from pathlib import Path
 
 ROOT = rs_root()
-PY_REF = py_ref()
 PARITY_OUT = ROOT / "output/parity"
 RECORDINGS = PARITY_OUT / "recordings"
 MANIFEST = RECORDINGS / "manifest.json"
@@ -90,7 +89,8 @@ def db_fingerprint() -> str | None:
             return sha("|".join(f"{r['relname']}:{r['n_live_tup']}" for r in rows).encode())
 
         return asyncio.run(go())
-    except Exception as exc:  # 连库失败不阻断录制
+    # 连库失败、未配置 .env（离线回放不需要 Python 侧）都不阻断录制与校验。
+    except (Exception, SystemExit) as exc:
         return f"unavailable:{type(exc).__name__}"
 
 
@@ -301,7 +301,7 @@ def cmd_testclient(args) -> int:
     项目差异通过 FSC_TESTCLIENT_HOOK 注入，脚本本身不硬编码任何应用内部模块。
     """
     ensure_win32_temp()
-    sys.path.insert(0, str(PY_REF))
+    sys.path.insert(0, str(py_ref()))
 
     from fastapi.testclient import TestClient
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
