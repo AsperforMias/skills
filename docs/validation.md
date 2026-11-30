@@ -30,8 +30,8 @@
 
 ## 结构与工具检查
 
-- `python scripts/validate.py`：检查三个包的名称、YAML、UI 调用、独立分发文件、Markdown 围栏、CommonMark 链接目标、机器路径与显式规则/经验索引锚点（目录链接先解析到入口文档再核对锚点），拒绝文档内重复显式锚点，并拒绝包内没有被任何 Markdown 链接到达的文件（`LICENSE`、`NOTICE`、`agents/openai.yaml` 为校验器要求的分发文件，豁免）。使用 Markdown 解析器覆盖带标题和引用式链接；不校验通用标题锚点。无网络、无产品执行。
-- `python -m unittest discover -s tests -v`：真实临时目录验证合法包、缺引用、逃逸包目录、目录/名称错配、未关闭围栏、代码示例不应被当链接、缺许可证、重复显式锚点、错误规则锚点、带标题/引用式链接、机器路径、许可证漂移、错误 UI 元数据、缺入口、独立 zip 分发、未引用文件、传递引用、分发元数据豁免、目录链接无入口、目录链接锚点、路径大小写不符、仅正文提及的文件、不可解码 Markdown、不可解码入口、`..` 规整、大写 Markdown 后缀、反斜杠分隔符、不可解码许可证、悬空软链与不存在的根目录。用例清单见 `tests/`。每个新增校验先以失败夹具观察失败，再修正通过。
+- `python scripts/validate.py`：检查三个包的名称、YAML、UI 调用、独立分发文件、Markdown 围栏、CommonMark 链接目标、机器路径与显式规则/经验索引锚点（目录链接先解析到入口文档再核对锚点），拒绝文档内重复显式锚点，拒绝包内没有被任何 Markdown 链接到达的文件（`LICENSE`、`NOTICE`、`agents/openai.yaml` 为校验器要求的分发文件，豁免），并核对 README 是否声明了每个包。分发文件、标记目录与入口文件名都按目录项精确匹配，判定不随文件系统大小写语义改变。使用 Markdown 解析器覆盖带标题和引用式链接；不校验通用标题锚点。无网络、无产品执行。
+- `python -m unittest discover -s tests -v`：真实临时目录验证合法包、缺引用、逃逸包目录、目录/名称错配、未关闭围栏、代码示例不应被当链接、缺许可证、重复显式锚点、错误规则锚点、带标题/引用式链接、机器路径、许可证漂移、错误 UI 元数据、缺入口、独立 zip 分发、未引用文件、传递引用、分发元数据豁免、目录链接无入口、目录链接锚点、路径大小写不符、仅正文提及的文件、不可解码 Markdown、不可解码入口、`..` 规整、大写 Markdown 后缀、反斜杠分隔符、不可解码许可证、悬空软链、不存在的根目录、分发文件与 UI 元数据的大小写、标记目录大小写与 README 声明。用例清单见 `tests/`。每个新增校验先以失败夹具观察失败，再修正通过。
 - `python -m pip check`、`python -m ruff check scripts tests`、`python -m ruff format --check scripts tests`：依赖一致性、静态错误和 Python 格式门禁。
 - `python -m scripts.package --output-dir dist`：先校验源包，再为每个技能生成 zip、解压复验文件内容、独立校验、生成 `SHA256SUMS`；CI 在 Linux/Windows × Python 3.11/3.14 四个组合上传分发物，保留七天。禁止符号链接、路径逃逸和校验前生成部分产物。什么算一个技能包只在 `validate.py` 的 `skill_entrypoints` 定义一次，打包与校验共用它，因此隐藏技能目录（如 `.draft/`）不会被当成包打进 zip，包内隐藏条目也不进入归档。归档成员按区分大小写的 POSIX 路径序排列、以存储方式写入（不压缩），CI 汇总作业比对四条矩阵腿的 `SHA256SUMS`，不一致即失败。
 - skill-creator 自带 `quick_validate.py`：额外检查三份入口格式；它不验证行为。
@@ -48,8 +48,8 @@
 同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它；整个仓库只扫描一次（`scanned_documents`），文档循环与可达性遍历共用这份结果，显式锚点检查也复用同一份已扫描文本（非 Markdown 目标按目标缓存，只读一次），各检查不会给出不同结论。由此确定的边界：
 
 - **只有可解析到文件的链接才算入链**。行内代码（`` `scripts/run.sh` ``）、围栏代码块里的命令、自动链接 `<references/d.md>`、以及只有定义没有被引用的引用式链接 `[d]: references/d.md` 都不算。脚本和资源必须写成 `[run.sh](scripts/run.sh)`。
-- **路径按目录项逐段匹配**，大小写不符单独报 `link case differs from on-disk name`，不再依赖文件系统：原先同一棵树在大小写不敏感盘上被判成孤儿、在 Linux 上报 `missing link target`。入口文件名同样按目录项精确匹配：`skill.md` 在所有平台都不是入口，统一报 `entrypoint case differs`。
-- **目录链接必须落到入口文档**。目录内没有 `index.md` / `SKILL.md` 时报 `directory link has no index.md or SKILL.md`，而不是把目录里每个文件都报成孤儿（那些文件仍然不可达，会同时保留孤儿记录）。
+- **路径按目录项逐段匹配**，大小写不符单独报 `link case differs from on-disk name`，不再依赖文件系统：原先同一棵树在大小写不敏感盘上被判成孤儿、在 Linux 上报 `missing link target`。入口文件名、`LICENSE`/`NOTICE`、`agents/openai.yaml` 与 `references`/`agents`/`assets` 标记目录同样按目录项精确匹配：`skill.md` 在所有平台都不是入口，统一报 `entrypoint case differs`；小写的 `license` 在两处都报 `LICENSE case differs from on-disk spelling: license`，不再出现 macOS 通过、Linux 失败；`References/` 也不再只在大小写不敏感盘上被当成标记目录而报“缺入口”。
+- **目录链接必须落到入口文档**。目录内没有 `index.md` / `SKILL.md` 时报 `directory link has no index.md or SKILL.md`，目录内的文件由这一条认领，不再逐个重复报成孤儿——同一次缺陷只出一条指名问题本身的错误。
 - **锚点检查在目录解析之后进行**，`references/#r-pc45-02` 到 `references/index.md` 里找锚点。
 - **只跟进 `.md`**：只被非 Markdown 文件引用的资源同样判孤儿，需要入链。`.MD` 等大小写变体同样按 Markdown 处理，两处共用同一个判据——`rglob("*.md")` 在 POSIX 上区分大小写，会让遍历读到、文档循环漏掉的文件既不报解码错误也不查链接。
 - **`..` 先做词法规整再落盘**：`unused/../references/details.md` 按 `references/details.md` 判定，不因为中间段不存在就报 `missing link target`；遍历跟不下去时再以解析结果兜底，解析后仍不存在才判缺失。
@@ -58,6 +58,21 @@
 - 仍不跟进 HTML `<a href>`（当前仓内 0 处）与纯文本提及的文件名，这两种只能人工核对。
 
 本地结果：`scripts/validate.py` 三个包 PASS（pr-review 44 个文件、py2rust 19、task-issue 17，均无孤儿）；`unittest` 全部通过（1 项软链用例在无权限环境跳过）；`ruff check` 与 `ruff format --check` 通过。远端 CI 结果以推送后的 run 为准。
+
+## 跨平台判据与声明核对（2026-11-30）
+
+动机：#30 只把入口文件名的匹配改成按目录项比较，`LICENSE` / `NOTICE`、仓库许可证对照、`agents/openai.yaml` 和 `references`/`agents`/`assets` 三个标记目录仍在拼好的路径上直接调 `exists()` / `is_file()`。同一棵树因此仍可能 macOS 通过、Linux 失败，而这类缺陷在大小写不敏感的文件系统上根本复现不出来。另一处是目录链接没有入口文档时，一处缺陷会把目录内每个文件都连带报成孤儿。
+
+实现：新增 `exact_path` 与 `exact_directory`，把“必须精确拼写”的路径统一交给 `disk_entry` 逐段比较，两个平台给出同一个结论：
+
+- 缺失与拼写不符分开报。前者沿用 `missing LICENSE for standalone distribution`，后者报 `case differs from on-disk spelling: <磁盘上的写法>`，不再让两个平台各说一句。
+- 拼错的文件不再同时算孤儿：`UNREFERENCED_ALLOWED` 增加按 casefold 比较的对照表，因为拼写缺陷已由分发检查指名，重复报成 `unreferenced file` 会把“拼错了”说成“没人引用”。
+- 目录链接落到没有入口文档的目录时，目录内的文件由那条 `directory link has no index.md or SKILL.md` 认领，可达性遍历把这些文件记为已交代，不再逐个报孤儿。
+- README 交叉核对：`README.md` 只要链接了任意一个包入口，就必须链接全部包入口，否则报 `skill package is not announced in README.md`。反向（README 声明了不存在的包）已由链接检查报 `missing link target`，所以加这一条即闭合了“声明与产物”的两个方向。
+
+边界：核对只覆盖校验器自己要求的路径；包内其余文件的拼写仍由链接检查覆盖，只在正文提及的文件名依旧人工核对。README 一个包都不链接时不做核对，以免把与技能无关的 README 判成缺陷。`docs/architecture.md` 的“三个入口”表述与 `docs/source-manifest.json` 的条目不在自动核对范围内，仍属人工项。
+
+本地结果：`scripts/validate.py` 三个包 PASS；`unittest` 65 项通过（软链用例在无权限环境跳过 1 项）；`ruff check`、`ruff format --check` 与 `scripts.package` 通过。远端 CI 结果以推送后的 run 为准。
 
 ## 尚未覆盖
 

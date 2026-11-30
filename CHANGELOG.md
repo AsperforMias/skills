@@ -21,6 +21,9 @@
 - Mark three superseded facts in the apache-dubbo-go profile with the upstream commits that changed them, and record the serial Integration Test port collision as CI flakiness (#29).
 - Report an entrypoint whose case differs from `SKILL.md` on every platform, instead of skipping its frontmatter checks or reporting a missing entrypoint (#30).
 - Report a missing dependency of the archive builder by its own name instead of `No module named 'validate'` (#31).
+- Resolve `LICENSE`, `NOTICE`, `agents/openai.yaml` and the `references`/`agents`/`assets` markers against directory entries, so a mis-cased distribution file is one defect with one message on every filesystem instead of passing locally and failing on Linux (#40).
+- Report a directory link without an entry document once: the files inside it are accounted for by that finding instead of being reported as unreferenced too (#40).
+- Require every skill package to be linked from `README.md` once that README announces any package, and exempt a mis-cased distribution file from the unreferenced report so its spelling is not also called an orphan (#40).
 
 ## v0.1.2 - 2026-11-29
 
