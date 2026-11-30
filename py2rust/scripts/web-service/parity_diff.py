@@ -217,8 +217,14 @@ def main() -> int:
     for name in sorted((py_names | rs_names) - defined):
         print(f"| {name} | - | - | - | 有响应但缺少 case 定义 |")
         total_a += 1
-    for name in sorted(rs_names - py_names):
+    for name in sorted((rs_names - py_names) & defined):
         print(f"| {name} | - | - | - | 缺少 Python 响应 |")
+        total_a += 1
+    for name in sorted((py_names - rs_names) & defined):
+        print(f"| {name} | - | - | - | 缺少 Rust 响应 |")
+        total_a += 1
+    for name in sorted(defined - py_names - rs_names):
+        print(f"| {name} | - | - | - | 缺少响应 |")
         total_a += 1
     for name in sorted(py_names & rs_names):
         py_file = out / f"{name}.py.txt"
