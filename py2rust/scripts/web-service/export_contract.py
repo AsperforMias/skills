@@ -31,13 +31,15 @@ ERROR_HINTS = ("BusinessError", "ResourceNotFoundError", "HTTPException",
 _UNSUPPORTED = object()
 
 
-def base_names(node: ast.ClassDef) -> set[str]:
-    out = set()
+def base_names(node: ast.ClassDef) -> list[str]:
+    """基类名，保持声明顺序（字段序依赖 MRO，不能排序）。"""
+    out: list[str] = []
     for b in node.bases:
-        if isinstance(b, ast.Name):
-            out.add(b.id)
-        elif isinstance(b, ast.Attribute):
-            out.add(b.attr)
+        name = b.id if isinstance(b, ast.Name) else (
+            b.attr if isinstance(b, ast.Attribute) else None
+        )
+        if name and name not in out:
+            out.append(name)
     return out
 
 
@@ -98,7 +100,7 @@ def parse_file(path: Path, entries: list[dict], errors: list) -> None:
     rel = str(path.relative_to(PY_APP)).replace("\\", "/")
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
-            bases = sorted(base_names(node))
+            bases = base_names(node)
             entries.append({
                 "rel": rel,
                 "name": node.name,
@@ -169,25 +171,54 @@ def is_model(entry: dict | None, by_key: dict, seen: set[str]) -> bool:
     return False
 
 
-def ordered_fields(entry: dict | None, by_key: dict, seen: set[str]) -> list[dict]:
-    if not entry or qualified(entry) in seen:
+def linearize(entry: dict, by_key: dict, seen: frozenset = frozenset()) -> list[dict]:
+    """按 C3 线性化计算已解析类的 MRO（与 Python 一致）；未解析的基类跳过。
+
+    继承关系不一致（Python 会拒绝定义该类）时取第一个候选继续，不中断导出。
+    """
+    key = qualified(entry)
+    if key in seen:
+        return [entry]
+    parents = [
+        p for p in (resolve(b, entry["rel"], by_key) for b in entry["bases"]) if p
+    ]
+    seqs = [linearize(p, by_key, seen | {key}) for p in parents] + [parents]
+    seqs = [list(s) for s in seqs if s]
+    out = [entry]
+    while seqs:
+        for seq in seqs:
+            head = qualified(seq[0])
+            if not any(head in {qualified(c) for c in s[1:]} for s in seqs):
+                break
+        else:
+            seq = seqs[0]
+        chosen = seq[0]
+        if qualified(chosen) not in {qualified(c) for c in out}:
+            out.append(chosen)
+        seqs = [
+            [c for c in s if qualified(c) != qualified(chosen)] for s in seqs
+        ]
+        seqs = [s for s in seqs if s]
+    return out
+
+
+def ordered_fields(entry: dict | None, by_key: dict) -> list[dict]:
+    """按 Pydantic 的顺序收集字段：沿反向 MRO，基类字段在前。
+
+    子类重声明同名字段时保留首次出现的位置，用子类元数据覆盖。
+    """
+    if not entry:
         return []
-    out: list[dict] = []
-    for base in entry["bases"]:
-        out.extend(ordered_fields(
-            resolve(base, entry["rel"], by_key), by_key, seen | {qualified(entry)}
-        ))
-    out.extend(entry["fields"])
     deduped: list[dict] = []
     index: dict[str, int] = {}
-    for field in out:
-        name = field["name"]
-        if name in index:
-            # 子类重声明同名字段：保留基类的位置，用子类元数据覆盖。
-            deduped[index[name]] = field
-        else:
-            index[name] = len(deduped)
-            deduped.append(field)
+    for cls in reversed(linearize(entry, by_key)):
+        for field in cls["fields"]:
+            name = field["name"]
+            if name in index:
+                deduped[index[name]] = field
+            else:
+                index[name] = len(deduped)
+                deduped.append(field)
     return deduped
 
 
@@ -209,7 +240,7 @@ def build() -> dict:
                 enums[key] = e["members"]
                 enum_map.setdefault(e["name"], []).extend(m["value"] for m in e["members"])
         elif is_model(e, by_key, set()):
-            fields = ordered_fields(e, by_key, set())
+            fields = ordered_fields(e, by_key)
             if fields:
                 models[key] = fields
     return {
