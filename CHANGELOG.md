@@ -6,7 +6,11 @@
 
 ## Unreleased
 
+## v0.1.4 - 2026-12-01
+
 - Add an optional FastAPI / SQLAlchemy → axum / sqlx profile to `py2rust`: 500-boundary pre-fix gate, fixture-isolated golden, static preflight, offline parity, artifact diff and CI/CD toolchain. The profile defers to core evidence and gate rules, and does not expand write, deployment or review permissions.
+
+Released as `v0.1.4` from `main`; this does not imply real-task acceptance.
 
 ## v0.1.3 - 2026-11-30
 
