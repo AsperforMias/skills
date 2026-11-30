@@ -4,12 +4,30 @@
 
 [中文](CHANGELOG_CN.md) | English
 
+## Unreleased
+
+- Report a non-string frontmatter key as `unsupported frontmatter fields` instead of crashing and dropping every other finding (#16).
+- Scan the repository once: the document loop, the reachability walk and the explicit-anchor check share a single read of every Markdown document (#17).
+- Keep hidden files and directories out of distribution archives and out of the PASS count, report a document link into a hidden entry at validation time, and treat a hidden directory as a draft rather than a skill package (#18).
+- Write `SHA256SUMS` with LF so `sha256sum -c` also passes off Windows, and fix the archive metadata so the same tree rebuilds into the same bytes (#19).
+- Check whitespace over the whole pushed range; when the push has no trustworthy base, check every commit it contains (#20).
+- Check the local gate with `git diff --check origin/main...HEAD` instead of the working tree (#21).
+- Describe the current manifest fields and drop the references to a private workbench (#22).
+- State the enforced `main-protection` ruleset in its own paragraph (#23).
+- Record that private vulnerability reporting is enabled (#24).
+- Store archive members instead of deflating them and order them by the case-sensitive POSIX path, so every CI matrix leg builds byte-identical archives, and compare their `SHA256SUMS` in a summary job (#25).
+- Check a pull request on the result of merging it into its base instead of on its head alone (#26).
+- Run the workflow for pushes to `main` only, so an update to a pull request runs the matrix once (#27).
+- Mark three superseded facts in the apache-dubbo-go profile with the upstream commits that changed them, and record the serial Integration Test port collision as CI flakiness (#29).
+- Report an entrypoint whose case differs from `SKILL.md` on every platform, instead of skipping its frontmatter checks or reporting a missing entrypoint (#30).
+- Report a missing dependency of the archive builder by its own name instead of `No module named 'validate'` (#31).
+
 ## v0.1.2 - 2026-11-29
 
 - Reject skill packages that ship files no Markdown link can reach; `LICENSE`, `NOTICE` and `agents/openai.yaml` stay exempt as the distribution files validation itself requires.
 - Judge every link once, in one resolver shared by the reachability walk and the link check: a spelling that differs in case from the file on disk is reported as such on every platform, a directory link resolves to `index.md` or `SKILL.md` before anchors are checked, `..` is normalized before the disk is touched, a backslash separator is its own verdict, and a link that leads nowhere (missing file, dangling symlink) is reported missing rather than as an escape.
 - Report an undecodable Markdown document, `LICENSE` or entrypoint as one error instead of a traceback that drops every remaining finding.
-- Read and parse each document once: the document loop, the reachability walk and the explicit-anchor check share a single scan of the repository, so no Markdown document is decoded twice (the shared root `LICENSE` is still read once per package); the suite grows from 22 to 36 cases.
+- Read and parse each document once: a full validation of this repository drops from 3.4s to 2.5s on Windows, and the suite grows from 22 to 36 cases.
 - Add `pr-review` rule `R17` (dependency and license admission): classify newly introduced, promoted and version-changed dependencies, recheck the license when a package is promoted or upgraded, and treat an unexplained move to git, a local path, a fork or a look-alike name as a finding.
 
 Released as `v0.1.2` from `main`; this does not imply real-task acceptance.
