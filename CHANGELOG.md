@@ -22,8 +22,9 @@
 - Report an entrypoint whose case differs from `SKILL.md` on every platform, instead of skipping its frontmatter checks or reporting a missing entrypoint (#30).
 - Report a missing dependency of the archive builder by its own name instead of `No module named 'validate'` (#31).
 - Resolve `LICENSE`, `NOTICE`, `agents/openai.yaml` and the `references`/`agents`/`assets` markers against directory entries, so a mis-cased distribution file is one defect with one message on every filesystem instead of passing locally and failing on Linux, and report a mis-cased repository `LICENSE` instead of silently skipping the license comparison there (#40).
-- Report a directory link without an entry document once: the files inside it are accounted for by that finding instead of being reported as unreferenced too (#40).
-- Require every skill package to be linked from `README.md` once that README announces any package, and exempt a mis-cased distribution file from the unreferenced report so its spelling is not also called an orphan (#40).
+- Report a mis-cased marker directory as `marker directory case differs` instead of dropping the finding on every platform, and report a directory link without an entry document once: the files inside it are accounted for by that finding instead of being reported as unreferenced too (#40).
+- Require every skill package to be linked from `README.md` once that README announces any package, counting a link to any file inside the package as an announcement, and exempt a mis-cased distribution file from the unreferenced report so its spelling is not also called an orphan (#40).
+- Name the README cross-check on the `PASS` line only when it ran, so the line cannot read as evidence for a check the run skipped (#40).
 
 ## v0.1.2 - 2026-11-29
 

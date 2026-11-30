@@ -360,6 +360,24 @@ class PackageValidationTests(unittest.TestCase):
             self.assertEqual(0, main())
         self.assertIn("PASS: 1 skill packages", output.getvalue())
 
+    def test_pass_line_names_the_readme_check_only_when_it_ran(self):
+        # A PASS line that names a check the run skipped cannot be used as evidence that the
+        # check ran, so the wording follows whether the README announced any package.
+        def pass_line():
+            output = io.StringIO()
+            with (
+                mock.patch.object(sys, "argv", ["validate.py", "--root", str(self.root)]),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(0, main())
+            return output.getvalue()
+
+        self.assertNotIn("README coverage", pass_line())
+        (self.root / "README.md").write_text(
+            "| [sample](sample-skill/SKILL.md) |\n", encoding="utf-8"
+        )
+        self.assertIn("README coverage", pass_line())
+
     def test_lowercase_entrypoint_is_not_an_entrypoint_on_any_platform(self):
         # `skill.md` differs from `SKILL.md` by case only. The glob used to match it on a
         # case-insensitive filesystem and hand back a `SKILL.md` path that the scan never
@@ -420,14 +438,17 @@ class PackageValidationTests(unittest.TestCase):
             validate(self.root),
         )
 
-    def test_mis_cased_marker_directory_is_not_an_entrypoint_marker(self):
+    def test_mis_cased_marker_directory_is_reported_as_a_spelling(self):
         # `References/` carries the marker name only by case. Counting it as a marker made
-        # `missing SKILL.md entrypoint` appear on a case-insensitive filesystem alone; a
-        # link into that directory is still caught by the link case check.
+        # `missing SKILL.md entrypoint` appear where case is folded alone; ignoring it moved
+        # the silence to every platform instead. The spelling is what both platforms agree on.
         stray = self.root / "not-a-skill" / "References"
         stray.mkdir(parents=True)
         (stray / "notes.md").write_text("# Notes\n", encoding="utf-8")
-        self.assertEqual([], validate(self.root))
+        self.assertEqual(
+            ["not-a-skill: marker directory case differs from on-disk spelling: References"],
+            validate(self.root),
+        )
 
     def test_package_must_be_announced_in_readme(self):
         another = self.root / "another-skill"
@@ -450,6 +471,13 @@ class PackageValidationTests(unittest.TestCase):
         )
         readme.write_text(
             "| [sample](sample-skill/SKILL.md) | [another](another-skill/SKILL.md) |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual([], validate(self.root))
+        # Mentioning the package by a file inside it announces it too: the check is that the
+        # README names the package, not that it names one particular file of it.
+        readme.write_text(
+            "| [sample](sample-skill/references/details.md) | [another](another-skill/SKILL.md) |\n",
             encoding="utf-8",
         )
         self.assertEqual([], validate(self.root))

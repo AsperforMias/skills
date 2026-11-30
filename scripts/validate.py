@@ -224,6 +224,21 @@ def entrypoint_case_mismatch(directory):
     return None
 
 
+def marker_directory_mismatch(directory):
+    """Return the on-disk spelling of a mis-cased marker directory such as `References`.
+
+    A marker carries its name by case alone here. Counting `References/` as a marker made
+    `missing SKILL.md entrypoint` appear only where case is folded; ignoring it entirely
+    would drop the finding on every platform, which is the same defect with the sign
+    flipped. Reporting the spelling gives both platforms one verdict instead.
+    """
+    for marker in MARKER_DIRECTORIES:
+        child, spelling = disk_entry(directory, marker)
+        if child is not None and child.is_dir() and spelling is not None:
+            return spelling
+    return None
+
+
 def exact_path(base, relative):
     """Resolve a file that must keep its exact spelling; report where it went wrong.
 
@@ -375,6 +390,50 @@ def reachable_files(entry, scanned):
     return reached
 
 
+def announced_packages(readme, links, entries):
+    """Package directories the README links, counting any file inside them.
+
+    The table links an entrypoint, but a README that says "see
+    [the protocol](pr-review/references/protocol/index.md)" announces the package too, and
+    reporting that as `not announced` states something untrue. Comparing the resolved
+    target against the package directory makes every way of mentioning the package count.
+    """
+    packages = [entry.parent for entry in entries]
+    announced = set()
+    for destination in links:
+        link = resolve_link(readme, destination, readme.parent)
+        if link.status != OK or link.target is None:
+            continue
+        target = link.target.resolve()
+        for package in packages:
+            if target == package or package.resolve() in target.parents:
+                announced.add(package)
+    return announced
+
+
+def readme_announcement(root, entries):
+    """The README's announced packages, or None when the check has nothing to compare.
+
+    Reading the README again here is what lets the `PASS` line say whether the cross-check
+    ran: one small file, and a `PASS` line that names a check it skipped is worse evidence
+    than the extra read costs.
+
+    The root is resolved first because `resolve_link` compares the target's resolved path
+    against the boundary: an unresolved root, such as `/tmp/...` behind a symlink, would make
+    every link read as `escapes` and silently leave this helper with no announcement.
+    """
+    root = Path(root).resolve()
+    readme, spelling = disk_entry(root, "README.md")
+    if readme is None or spelling is not None or not readme.is_file():
+        return None
+    try:
+        text = readme.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    announced = announced_packages(readme, tuple(markdown_links(text)), entries)
+    return announced or None
+
+
 def unannounced_packages(root, entries, scanned):
     """Skill packages the root README does not link; None when that README announces none.
 
@@ -388,15 +447,10 @@ def unannounced_packages(root, entries, scanned):
     if readme is None or spelling is not None or not readme.is_file():
         return None
     _, links, _ = scanned.get(readme, (None, (), None))
-    announced = set()
-    for destination in links:
-        link = resolve_link(readme, destination, root)
-        if link.status == OK and link.target is not None:
-            announced.add(link.target.resolve())
-    entrypoints = {entry.resolve() for entry in entries}
-    if not announced & entrypoints:
+    announced = announced_packages(readme, links, entries)
+    if not announced:
         return None
-    return [entry.parent.name for entry in entries if entry.resolve() not in announced]
+    return [entry.parent.name for entry in entries if entry.parent not in announced]
 
 
 def validate(root):
@@ -415,10 +469,19 @@ def validate(root):
                 continue
             child, spelling = disk_entry(directory, "SKILL.md")
             has_entrypoint = child is not None and child.is_file() and spelling is None
-            if not has_entrypoint and any(
-                exact_directory(directory, marker) for marker in MARKER_DIRECTORIES
-            ):
-                errors.append(f"{directory.name}: missing SKILL.md entrypoint")
+            if not has_entrypoint:
+                if any(exact_directory(directory, marker) for marker in MARKER_DIRECTORIES):
+                    errors.append(f"{directory.name}: missing SKILL.md entrypoint")
+                else:
+                    # A marker spelled with the wrong case is still a directory that looks
+                    # like a package without an entrypoint. Naming the spelling keeps the
+                    # finding on both platforms instead of trading it for the verdict.
+                    marker_mismatch = marker_directory_mismatch(directory)
+                    if marker_mismatch:
+                        errors.append(
+                            f"{directory.name}: marker directory case differs "
+                            f"from on-disk spelling: {marker_mismatch}"
+                        )
     # The root license is what every package copies from, so a mis-cased spelling is
     # reported once here rather than silently skipping the comparison below: before this,
     # the comparison ran on a case-insensitive filesystem and not on Linux.
@@ -621,9 +684,14 @@ def main():
     if errors:
         print(f"Validation failed: {len(errors)} error(s)")
         return 1
+    root = args.root.resolve()
+    entries = skill_entrypoints(root)
+    # Naming a check the run skipped would make the PASS line unusable as evidence, so the
+    # wording follows whether the README cross-check actually had anything to compare.
+    coverage = " and README coverage" if readme_announcement(root, entries) else ""
     print(
-        f"PASS: {len(skill_entrypoints(args.root))} skill packages; YAML, distribution files, "
-        "fences, local link targets, unreferenced files and README coverage"
+        f"PASS: {len(entries)} skill packages; YAML, distribution files, "
+        f"fences, local link targets, unreferenced files{coverage}"
     )
     return 0
 
