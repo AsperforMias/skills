@@ -13,7 +13,6 @@ import asyncio
 import json
 import re
 import sys
-from pathlib import Path
 
 from _config import crate_root, env_file, rs_root
 
