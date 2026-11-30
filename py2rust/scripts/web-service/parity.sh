@@ -7,7 +7,8 @@
 #                （由 scripts/record_parity_py.py record 生成），只打 Rust 侧；
 #                无需启动 Python 服务、无需用户确认，Rust 反复改代码只跑这一条。
 # 前置：Rust /health 200、本地库为 localhost、所有请求 --noproxy '*'（见 pitfalls.md）。
-# 红线：只读 GET；原始响应写 output/parity/（已忽略，不提交）；任一侧未就绪立即失败。
+# 红线：默认只发 GET，非 GET case 须显式设置 FSC_ALLOW_WRITES=1 且只对隔离库执行；
+#       原始响应写 output/parity/（已忽略，不提交）；任一侧未就绪立即失败。
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -39,7 +40,7 @@ if [ "$REPLAY" = "1" ]; then
   [ "${FSC_SKIP_CHECK:-0}" = "1" ] || "$PY" "$ROOT/scripts/record_parity_py.py" check || exit 1
   echo "  基线：$RECORDED"
 else
-  # Python 侧没有 /health（FastAPI 项目未提供，2026-11-09 实测 404），用自带的 /openapi.json 探活；
+  # FastAPI 默认不提供 /health，Python 侧用框架自带的 /openapi.json 探活；
   # Rust 侧用 /health 探活。见 pitfalls.md 与 verification.md。
   py_code=$(curl --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$PY_BASE/openapi.json" || true)
   if [ "$py_code" != "200" ]; then
@@ -57,8 +58,8 @@ echo "  Rust   $RS_BASE/health -> 200"
 
 mkdir -p "$OUT"
 # 契约指纹随 run 落盘：record --from-run 用它确认来源响应与当前 case 定义一致。
-# 指纹只依赖 cases 目录；未设 RS/PY 根时用本脚本的项目根兜底，避免无谓报错。
-FSC_RS_ROOT="${FSC_RS_ROOT:-$ROOT}" FSC_PY_REF="${FSC_PY_REF:-$ROOT}" \
+# 指纹只依赖 cases 目录；未设 FSC_RS_ROOT 时用本脚本的项目根兜底，避免无谓报错。
+FSC_RS_ROOT="${FSC_RS_ROOT:-$ROOT}" \
   "$PY" "$ROOT/scripts/record_parity_py.py" fingerprint > "$OUT/run.json"
 if [ "$REPLAY" = "1" ]; then
   # 只复制 manifest 列出的条目（基线目录可能残留历史文件，不能全量 glob）。
@@ -75,7 +76,7 @@ for name in m["files"]:
 print(f"  已加载 {len(m['files'])} 条冻结的 Python 响应")
 COPY
 fi
-echo "=== 1/2 逐 case 请求（只读 GET） ==="
+echo "=== 1/2 逐 case 请求 ==="
 bad_status=0
 for case_file in "$CASES"/*.json "$CASES"/*/*.json; do
   # 域归档后顶层可能无 .json：glob 不展开时为字面量路径，跳过。

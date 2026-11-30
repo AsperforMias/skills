@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 用途：schema lint —— 把 PG 列类型快照与 Rust repo 层取值点做静态核对，
 #       在写码后 1 秒发现 int4/int8 之类类型错（历史批次踩过的坑），
-#       不用等到容器 test 报 500。架构决策 禁用 sqlx 编译期宏，此脚本是
+#       不用等到容器 test 报 500。项目禁用 sqlx 编译期宏时，此脚本是
 #       「用契约测试补偿」的一环；配合阶段 0 的 SQL 预探。
 # 红线：只读 information_schema；不连业务表写操作；不打印凭据值。
 # 命令：
