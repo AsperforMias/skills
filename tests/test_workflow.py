@@ -12,6 +12,12 @@ ZERO_SHA = "0" * 40
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "validate.yml"
 
 
+def load_workflow():
+    """Parse the workflow; the top-level `on` key arrives as the boolean True from YAML 1.1."""
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    return workflow, workflow.get(True, workflow.get("on"))
+
+
 def run_git(root, *args):
     return subprocess.run(
         ["git", *args],
@@ -143,6 +149,28 @@ class WorkflowWhitespaceTests(unittest.TestCase):
                 result = check_pushed_whitespace(root, base)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("a.txt", result.stdout)
+
+
+class TriggerDefinitionTests(unittest.TestCase):
+    """Every update of a PR branch already runs `pull_request`; a second run per update is waste."""
+
+    def test_push_runs_for_main_only_and_pull_requests_still_run(self):
+        _, trigger = load_workflow()
+        self.assertEqual({"branches": ["main"]}, trigger["push"])
+        self.assertIn("pull_request", trigger)
+
+
+class CheckoutDefinitionTests(unittest.TestCase):
+    def test_checkout_defaults_to_the_merge_ref_without_a_ref_override(self):
+        # Without `ref`, `pull_request` events check out refs/pull/<n>/merge: the result of
+        # merging the PR into the base, which is what a required check must cover. A `push`
+        # event still checks out github.sha. fetch-depth stays 0 for the range checks.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["validate"]["steps"]
+        step = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
+        self.assertNotIn("ref", step)
+        self.assertNotIn("ref", step["with"])
+        self.assertEqual(0, step["with"]["fetch-depth"])
 
 
 class ReproducibilityJobTests(unittest.TestCase):

@@ -12,7 +12,13 @@ from unittest import mock
 
 import yaml
 
-from scripts.validate import is_markdown, main, skill_entrypoints, validate
+from scripts.validate import (
+    entrypoint_case_mismatch,
+    is_markdown,
+    main,
+    skill_entrypoints,
+    validate,
+)
 
 
 class PackageValidationTests(unittest.TestCase):
@@ -350,6 +356,29 @@ class PackageValidationTests(unittest.TestCase):
         ):
             self.assertEqual(0, main())
         self.assertIn("PASS: 1 skill packages", output.getvalue())
+
+    def test_lowercase_entrypoint_is_not_an_entrypoint_on_any_platform(self):
+        # `skill.md` differs from `SKILL.md` by case only. The glob used to match it on a
+        # case-insensitive filesystem and hand back a `SKILL.md` path that the scan never
+        # held, so the frontmatter check was skipped silently; on Linux the same tree was
+        # reported as a missing entrypoint. Both platforms must report the same defect.
+        (self.skill / "SKILL.md").unlink()
+        (self.skill / "skill.md").write_text(
+            "---\nname: wrong\ndescription: Use when testing a package.\n"
+            "license: Apache-2.0\nunsupported: true\n---\n\n" + self.REFERENCE,
+            encoding="utf-8",
+        )
+        errors = validate(self.root)
+        self.assertIn("sample-skill: entrypoint case differs: skill.md", errors)
+        self.assertFalse(any("missing SKILL.md entrypoint" in error for error in errors), errors)
+        self.assertFalse(any("frontmatter" in error for error in errors), errors)
+        self.assertEqual([], skill_entrypoints(self.root))
+        self.assertEqual("skill.md", entrypoint_case_mismatch(self.skill))
+
+    def test_exact_entrypoint_name_is_matched_exactly(self):
+        self.assertEqual([self.skill / "SKILL.md"], skill_entrypoints(self.root))
+        self.assertIsNone(entrypoint_case_mismatch(self.skill))
+        self.assertEqual([], validate(self.root))
 
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()

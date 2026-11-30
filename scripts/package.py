@@ -10,7 +10,10 @@ from pathlib import Path
 
 try:
     from scripts.validate import hidden_segment, skill_entrypoints, validate
-except ModuleNotFoundError:  # Support `python scripts/package.py` from the clone root.
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":  # A missing dependency must keep its own name.
+        raise
+    # `python scripts/package.py` runs from the clone root without the `scripts` package.
     from validate import hidden_segment, skill_entrypoints, validate
 
 
