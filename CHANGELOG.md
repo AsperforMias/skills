@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+## v0.1.3 - 2026-11-30
+
 - Report a non-string frontmatter key as `unsupported frontmatter fields` instead of crashing and dropping every other finding (#16).
 - Scan the repository once: the document loop, the reachability walk and the explicit-anchor check share a single read of every Markdown document (#17).
 - Keep hidden files and directories out of distribution archives and out of the PASS count, report a document link into a hidden entry at validation time, and treat a hidden directory as a draft rather than a skill package (#18).
@@ -25,6 +27,8 @@
 - Report a mis-cased marker directory as `marker directory case differs` instead of dropping the finding on every platform, and report a directory link without an entry document once: the files inside it are accounted for by that finding instead of being reported as unreferenced too (#40).
 - Require every skill package to be linked from `README.md` once that README announces any package, counting a link to any file inside the package — including a directory inside it that has no landing document — as an announcement, and exempt a mis-cased distribution file from the unreferenced report so its spelling is not also called an orphan (#40).
 - Name the README cross-check on the `PASS` line only when it ran, so the line cannot read as evidence for a check the run skipped (#40).
+
+Released as `v0.1.3` from `main`; this does not imply real-task acceptance.
 
 ## v0.1.2 - 2026-11-29
 
