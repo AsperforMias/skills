@@ -11,10 +11,10 @@
 ```bash
 docker run --rm \
   -v "$(pwd):/project" -v "$ENV_FILE:/tmp/app.env:ro" \
-  -v cargo-home:/usr/local/cargo -v rustup-home:/usr/local/rustup \
+  -v cargo-registry:/usr/local/cargo/registry -v cargo-git:/usr/local/cargo/git \
   -v target:/root/target \
   -w /project --add-host=host.docker.internal:host-gateway \
-  -e CARGO_TARGET_DIR=/root/target -e CARGO_INCREMENTAL=0 \
+  -e CARGO_TARGET_DIR=/root/target -e CARGO_INCREMENTAL=1 \
   "$IMAGE" sh -c '
     sed "s/localhost/host.docker.internal/g; s/127.0.0.1/host.docker.internal/g" \
       /tmp/app.env > /tmp/run.env
@@ -26,7 +26,8 @@ docker run --rm \
 要点：
 
 - `.env` 只读挂载，容器内生成把 `localhost` 换成 `host.docker.internal` 的临时副本，不改原文件、不打印凭据。
-- 缓存卷要挂到镜像自己的 `CARGO_HOME` / `RUSTUP_HOME`（官方 `rust` 镜像是 `/usr/local/cargo`、`/usr/local/rustup`；换镜像时用 `FSC_CARGO_HOME_IN` / `FSC_RUSTUP_HOME_IN` 覆盖）。
+- 缓存卷只挂 `CARGO_HOME` 下的 `registry` 与 `git`（官方 `rust` 镜像的 `CARGO_HOME` 是 `/usr/local/cargo`，换镜像时用 `FSC_CARGO_HOME_IN` 覆盖）。工具链始终来自镜像：命名卷只在首次为空时从镜像填充，挂在整个 `CARGO_HOME` / `RUSTUP_HOME` 上会让换过的镜像继续用卷里的旧工具链，构建身份与配置不符。需要缓存 rustup 时显式设置 `FSC_RUSTUP_VOLUME`，换镜像版本时同步换卷。
+- target 卷里默认开增量（`CARGO_INCREMENTAL=1`，`verify-docker.sh` 用 `FSC_INCREMENTAL` 覆盖）；冷全量与大改后重链按本文 §7 关增量。
 - 用**独立 target 目录**（命名卷）避开 IDE 语言服务器的并发检查，同时让增量产物跨容器复用：冷编译几分钟，挂卷后稳态几秒。
 - 构建期临时文件的删除发生在容器 Linux 文件系统，不落宿主回收站。宿主直接跑 cargo 时，删除可能被本机删除保护转成回收站条目。
 - 提供统一入口：`test`（可带测试套名做定向）/ `test-changed` / `check` / `clippy` / `fmt`（只读检查）/ `serve`。**格式化写回在宿主机跑**。
