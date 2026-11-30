@@ -482,6 +482,28 @@ class PackageValidationTests(unittest.TestCase):
         )
         self.assertEqual([], validate(self.root))
 
+    def test_directory_link_without_an_entry_document_still_announces_the_package(self):
+        # The README does mention this package. The missing landing document is the link
+        # check's finding; repeating it as `not announced` would state something untrue.
+        another = self.root / "another-skill"
+        (another / "references").mkdir(parents=True)
+        (another / "references/details.md").write_text("# Details\n", encoding="utf-8")
+        (another / "SKILL.md").write_text(
+            "---\nname: another-skill\ndescription: Use when testing another package.\n"
+            "license: Apache-2.0\n---\n\nRead [details](references/details.md).\n",
+            encoding="utf-8",
+        )
+        for name in ("LICENSE", "NOTICE"):
+            (another / name).write_bytes((self.skill / name).read_bytes())
+        (self.root / "README.md").write_text(
+            "| [sample](sample-skill/SKILL.md) | [another](another-skill/references/) |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            ["README.md: directory link has no index.md or SKILL.md: another-skill/references/"],
+            validate(self.root),
+        )
+
     def test_absent_optional_file_is_not_reported_as_mis_cased(self):
         # A mis-cased `Agents/` directory matches the optional UI path by case only. The walk
         # now reaches the file, so an absent `openai.yaml` stays absent instead of being

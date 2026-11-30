@@ -397,12 +397,17 @@ def announced_packages(readme, links, entries):
     [the protocol](pr-review/references/protocol/index.md)" announces the package too, and
     reporting that as `not announced` states something untrue. Comparing the resolved
     target against the package directory makes every way of mentioning the package count.
+
+    A `NO_ENTRY` target counts as well: the link points at a directory inside the package
+    that has no landing document, which the link check already reports. Dropping the
+    announcement on top of that would add a second error saying the README never mentioned
+    a package it does mention.
     """
     packages = [entry.parent for entry in entries]
     announced = set()
     for destination in links:
         link = resolve_link(readme, destination, readme.parent)
-        if link.status != OK or link.target is None:
+        if link.status not in (OK, NO_ENTRY) or link.target is None:
             continue
         target = link.target.resolve()
         for package in packages:
