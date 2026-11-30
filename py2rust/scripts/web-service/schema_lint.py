@@ -22,6 +22,8 @@ SNAPSHOT = ROOT / "output/schema_snapshot.json"
 REPO = crate_root() / "src/repo"
 
 # PG data_type -> 允许的 Rust 类型（按 sqlx-postgres 的精确兼容性收敛）。
+# 类型先经 norm_type 去掉模块路径（`chrono::DateTime<chrono::Utc>` → `DateTime<Utc>`），
+# 这里只写裸名；chrono 与 time 两套类型都列出。
 ALLOWED = {
     "smallint": {"i16"},
     "integer": {"i32"},
@@ -29,17 +31,23 @@ ALLOWED = {
     "text": {"String"},
     "character varying": {"String"},
     "character": {"String"},
-    "uuid": {"Uuid", "uuid::Uuid"},
+    "uuid": {"Uuid"},
     "boolean": {"bool"},
-    "jsonb": {"Value", "serde_json::Value"},
-    "json": {"Value", "serde_json::Value"},
-    "numeric": {"Decimal", "BigDecimal", "rust_decimal::Decimal", "bigdecimal::BigDecimal"},
+    "jsonb": {"Value"},
+    "json": {"Value"},
+    "numeric": {"Decimal", "BigDecimal"},
     "double precision": {"f64"},
     "real": {"f32"},
-    "date": {"NaiveDate"},
+    "date": {"NaiveDate", "Date"},
+    "time without time zone": {"NaiveTime", "Time"},
     "timestamp without time zone": {"NaiveDateTime", "PrimitiveDateTime"},
-    "timestamp with time zone": {"DateTime<Utc>"},
+    "timestamp with time zone": {
+        "DateTime<Utc>", "DateTime<FixedOffset>", "DateTime<Local>", "OffsetDateTime",
+    },
 }
+# sqlx 的 `Json<T>` 可解码 json / jsonb，T 任意。
+JSON_WRAPPER_TYPES = {"json", "jsonb"}
+RE_JSON_WRAPPER = re.compile(r"Json<.+>")
 # ARRAY 按 udt_name 收敛到 Vec<T>；serde_json::Value 不能解码 PG 数组。
 ARRAY_TYPES_BY_UDT = {
     "_int2": {"Vec<i16>"},
@@ -48,18 +56,22 @@ ARRAY_TYPES_BY_UDT = {
     "_text": {"Vec<String>"},
     "_varchar": {"Vec<String>"},
     "_bpchar": {"Vec<String>"},
-    "_uuid": {"Vec<Uuid>", "Vec<uuid::Uuid>"},
+    "_uuid": {"Vec<Uuid>"},
     "_bool": {"Vec<bool>"},
-    "_numeric": {"Vec<Decimal>", "Vec<BigDecimal>", "Vec<rust_decimal::Decimal>",
-                 "Vec<bigdecimal::BigDecimal>"},
+    "_numeric": {"Vec<Decimal>", "Vec<BigDecimal>"},
     "_float4": {"Vec<f32>"},
     "_float8": {"Vec<f64>"},
-    "_date": {"Vec<NaiveDate>"},
-    "_timestamp": {"Vec<NaiveDateTime>"},
-    "_timestamptz": {"Vec<DateTime<Utc>>"},
-    "_json": {"Vec<Value>", "Vec<serde_json::Value>"},
-    "_jsonb": {"Vec<Value>", "Vec<serde_json::Value>"},
+    "_date": {"Vec<NaiveDate>", "Vec<Date>"},
+    "_time": {"Vec<NaiveTime>", "Vec<Time>"},
+    "_timestamp": {"Vec<NaiveDateTime>", "Vec<PrimitiveDateTime>"},
+    "_timestamptz": {
+        "Vec<DateTime<Utc>>", "Vec<DateTime<FixedOffset>>", "Vec<DateTime<Local>>",
+        "Vec<OffsetDateTime>",
+    },
+    "_json": {"Vec<Value>"},
+    "_jsonb": {"Vec<Value>"},
 }
+RE_MODULE_PATH = re.compile(r"\b(?:[a-z_][a-z0-9_]*::)+")
 
 # `try_get::<T, _>("col")` / `let x: T = row.try_get("col")` / `get::<T, _>("col")`
 RE_TURBO = re.compile(r"(?:try_get|get)\s*::<\s*([A-Za-z0-9_:<>, ]+?)\s*,\s*_\s*>\s*\(\s*\"([a-z_][a-z0-9_]*)\"")
@@ -174,8 +186,18 @@ def allowed_types(column: dict) -> set[str]:
     return ALLOWED.get(column["type"], set())
 
 
+def type_matches(rust: str, candidates: list[dict], allowed: set[str]) -> bool:
+    inner = unwrap_option(rust)
+    if inner in allowed:
+        return True
+    return bool(RE_JSON_WRAPPER.fullmatch(inner)) and any(
+        c["type"] in JSON_WRAPPER_TYPES for c in candidates
+    )
+
+
 def norm_type(t: str) -> str:
-    return t.strip().replace(" ", "")
+    """去空白与小写模块路径：`sqlx::types::Json<serde_json::Value>` → `Json<Value>`。"""
+    return RE_MODULE_PATH.sub("", t.strip().replace(" ", ""))
 
 
 def unwrap_option(t: str) -> str:
@@ -285,7 +307,7 @@ def cmd_check(args) -> int:
         allowed = set().union(*(allowed_types(c) for c in candidates))
         if not allowed:
             unknown += 1
-        elif unwrap_option(s["rust"]) in allowed:
+        elif type_matches(s["rust"], candidates, allowed):
             ok += 1
             if len(types) > 1:
                 partial += 1
