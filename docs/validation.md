@@ -48,7 +48,7 @@
 同一份链接判据由 `resolve_link` 统一给出，链接检查与可达性遍历共用它；整个仓库只扫描一次（`scanned_documents`），文档循环与可达性遍历共用这份结果，显式锚点检查也复用同一份已扫描文本（非 Markdown 目标按目标缓存，只读一次），各检查不会给出不同结论。由此确定的边界：
 
 - **只有可解析到文件的链接才算入链**。行内代码（`` `scripts/run.sh` ``）、围栏代码块里的命令、自动链接 `<references/d.md>`、以及只有定义没有被引用的引用式链接 `[d]: references/d.md` 都不算。脚本和资源必须写成 `[run.sh](scripts/run.sh)`。
-- **路径按目录项逐段匹配**，大小写不符单独报 `link case differs from on-disk name`，不再依赖文件系统：原先同一棵树在大小写不敏感盘上被判成孤儿、在 Linux 上报 `missing link target`。
+- **路径按目录项逐段匹配**，大小写不符单独报 `link case differs from on-disk name`，不再依赖文件系统：原先同一棵树在大小写不敏感盘上被判成孤儿、在 Linux 上报 `missing link target`。入口文件名同样按目录项精确匹配：`skill.md` 在所有平台都不是入口，统一报 `entrypoint case differs`。
 - **目录链接必须落到入口文档**。目录内没有 `index.md` / `SKILL.md` 时报 `directory link has no index.md or SKILL.md`，而不是把目录里每个文件都报成孤儿（那些文件仍然不可达，会同时保留孤儿记录）。
 - **锚点检查在目录解析之后进行**，`references/#r-pc45-02` 到 `references/index.md` 里找锚点。
 - **只跟进 `.md`**：只被非 Markdown 文件引用的资源同样判孤儿，需要入链。`.MD` 等大小写变体同样按 Markdown 处理，两处共用同一个判据——`rglob("*.md")` 在 POSIX 上区分大小写，会让遍历读到、文档循环漏掉的文件既不报解码错误也不查链接。
