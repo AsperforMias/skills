@@ -14,7 +14,6 @@ from collections import defaultdict
 
 from _config import rs_root
 from datetime import datetime, timezone
-from pathlib import Path
 
 LOG = rs_root() / "output/rounds.jsonl"
 
