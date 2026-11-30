@@ -193,12 +193,32 @@ def skill_entrypoints(root):
     This is the single definition of what counts as a skill package: a hidden directory is
     a draft or a tooling artifact, not a package, so the validator and the archive builder
     cannot disagree about how many packages the tree holds.
+
+    The entrypoint name must match the directory entry exactly. A spelling such as
+    `skill.md` is not an entrypoint on any platform; validate reports it separately as
+    `entrypoint case differs`, so the verdict does not depend on whether the filesystem
+    is case-sensitive. The returned paths are the on-disk paths, never a re-spelled join.
     """
-    return sorted(
-        entry
-        for entry in root.glob("*/SKILL.md")
-        if entry.is_file() and not entry.parent.name.startswith(".")
-    )
+    entries = []
+    for directory in sorted(root.iterdir()):
+        if not directory.is_dir() or directory.name.startswith("."):
+            continue
+        child, spelling = disk_entry(directory, "SKILL.md")
+        if child is not None and child.is_file() and spelling is None:
+            entries.append(child)
+    return sorted(entries, key=lambda path: path.relative_to(root).as_posix())
+
+
+def entrypoint_case_mismatch(directory):
+    """Return the on-disk spelling of a mis-cased entrypoint such as `skill.md`, else None.
+
+    Only a file whose name differs from `SKILL.md` by case alone counts; the exact name and
+    an absent file both return None.
+    """
+    child, spelling = disk_entry(directory, "SKILL.md")
+    if child is not None and child.is_file() and spelling is not None:
+        return spelling
+    return None
 
 
 def markdown_documents(root):
@@ -256,9 +276,13 @@ def anchor_text(target, scanned, cache):
     return cache[target]
 
 
-def reachable_files(package, scanned):
-    """Collect files reachable from SKILL.md; None when the entrypoint cannot be decoded."""
-    entrypoint = package / "SKILL.md"
+def reachable_files(entry, scanned):
+    """Collect files reachable from the entrypoint; None when it cannot be decoded.
+
+    `entry` is the on-disk path skill_entrypoints returned, so the walk never re-spells it.
+    """
+    entrypoint = entry
+    package = entry.parent
     reached = set()
     pending = [entrypoint]
     while pending:
@@ -288,7 +312,15 @@ def validate(root):
     entries = skill_entrypoints(root)
     for directory in root.iterdir():
         if directory.is_dir() and not directory.name.startswith("."):
-            if not (directory / "SKILL.md").exists() and any(
+            mismatch = entrypoint_case_mismatch(directory)
+            if mismatch:
+                # Reported instead of `missing SKILL.md entrypoint`: the file is there, only
+                # its case is wrong, and it is not an entrypoint on any platform.
+                errors.append(f"{directory.name}: entrypoint case differs: {mismatch}")
+                continue
+            child, spelling = disk_entry(directory, "SKILL.md")
+            has_entrypoint = child is not None and child.is_file() and spelling is None
+            if not has_entrypoint and any(
                 (directory / marker).exists() for marker in ("references", "agents", "assets")
             ):
                 errors.append(f"{directory.name}: missing SKILL.md entrypoint")
@@ -382,10 +414,10 @@ def validate(root):
             except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
                 errors.append(f"{ui.relative_to(root).as_posix()}: {exc}")
     for entry in entries:
-        package = entry.parent
-        reached = reachable_files(package, scanned)
+        reached = reachable_files(entry, scanned)
         if reached is None:
             continue
+        package = entry.parent
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
             if not path.is_file() or hidden_segment(relative):

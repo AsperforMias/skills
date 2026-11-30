@@ -19,8 +19,8 @@ Keep `SKILL.md` focused on discovery, essential invariants and reference routing
 
 Structural validation does not prove behavior. Moving text does not revalidate an old PR or environment. Read [provenance](docs/provenance.md), verify contribution rights and retain attribution. Identify new third-party text, assets, dependencies and license obligations.
 
-The required workflow runs these gates on Linux and Windows with Python 3.11 and 3.14. Pull requests are checked against their exact head and base commits; pushes are checked against the whole pushed range. Package artifacts are retained by CI for seven days for inspection.
+The required workflow runs these gates on Linux and Windows with Python 3.11 and 3.14. Pull requests are checked on the result of merging them into `main`; pushes are checked against the whole pushed range. Package artifacts are retained by CI for seven days for inspection.
 
-`main` is protected by the `main-protection` ruleset: changes reach it only through a pull request that passes all four `validate` checks — `validate (ubuntu-latest, 3.11)`, `validate (ubuntu-latest, 3.14)`, `validate (windows-latest, 3.11)` and `validate (windows-latest, 3.14)`; deletion and non-fast-forward pushes are blocked, and repository administrators keep the bypass role for releases and incidents.
+`main` is protected by the `main-protection` ruleset: changes reach it only through a pull request that passes all four `validate` checks — `validate (ubuntu-latest, 3.11)`, `validate (ubuntu-latest, 3.14)`, `validate (windows-latest, 3.11)` and `validate (windows-latest, 3.14)`, plus the `Archives are byte-identical across the matrix` summary check; deletion and non-fast-forward pushes are blocked, and repository administrators keep the bypass role for releases and incidents.
 
 Unless explicitly stated otherwise, contributions are submitted under Apache-2.0. Submit only work you are entitled to contribute. This repository does not establish an ASF CLA process or require ASF committer status. Maintainers review behavior and scope; passing CI does not itself authorize merge.
