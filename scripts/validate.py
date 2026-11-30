@@ -22,6 +22,9 @@ REQUIRED_DISTRIBUTION_FILES = ("LICENSE", "NOTICE")
 OPTIONAL_UI_FILE = "agents/openai.yaml"
 UNREFERENCED_ALLOWED = frozenset({*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE})
 
+# Subdirectories that mark a directory as a skill package missing its entrypoint.
+MARKER_DIRECTORIES = ("references", "agents", "assets")
+
 # Repository-level documents live in `.github` too. That directory is hidden on disk, so the
 # scan keeps it in view; inside a package the same name stays excluded, because a package
 # ships what its entrypoint references and nothing else.
@@ -221,6 +224,84 @@ def entrypoint_case_mismatch(directory):
     return None
 
 
+def marker_directory_mismatch(directory):
+    """Return the on-disk spelling of a mis-cased marker directory such as `References`.
+
+    A marker carries its name by case alone here. Counting `References/` as a marker made
+    `missing SKILL.md entrypoint` appear only where case is folded; ignoring it entirely
+    would drop the finding on every platform, which is the same defect with the sign
+    flipped. Reporting the spelling gives both platforms one verdict instead.
+    """
+    for marker in MARKER_DIRECTORIES:
+        child, spelling = disk_entry(directory, marker)
+        if child is not None and child.is_dir() and spelling is not None:
+            return spelling
+    return None
+
+
+def exact_path(base, relative):
+    """Resolve a file that must keep its exact spelling; report where it went wrong.
+
+    Returns `(path, None)` on an exact match, else `(None, MISSING)` or
+    `(None, "case differs from on-disk spelling: <spelling>")`. Comparing directory entries
+    instead of calling `exists()` makes a mis-cased file absent on every platform: without
+    this, the same tree passes on a case-insensitive filesystem and fails on Linux, and the
+    failure is the one a macOS contributor can never reproduce locally.
+
+    The walk keeps going past a mis-cased component, so absence is decided by the file the
+    path ends at. Stopping at the first mismatch would report a spelling defect for an
+    optional file that is simply not there, because a mis-cased parent directory such as
+    `Agents/` matches the name only by case.
+    """
+    current = base
+    parts = PurePosixPath(relative).parts
+    mismatch = None
+    for index, part in enumerate(parts):
+        child, spelling = disk_entry(current, part)
+        if child is None:
+            return None, MISSING
+        if mismatch is None and spelling is not None:
+            mismatch = PurePosixPath(*parts[:index], spelling).as_posix()
+        current = child
+    if not current.is_file():
+        # A directory with that exact name is not the distribution file either.
+        return None, MISSING
+    if mismatch is not None:
+        return None, f"case differs from on-disk spelling: {mismatch}"
+    return current, None
+
+
+def exact_directory(base, name):
+    """True when base holds a subdirectory spelled exactly `name`.
+
+    A `References/` directory matches the marker name only by case. Counting it as a marker
+    would report `missing SKILL.md entrypoint` on a case-insensitive filesystem and stay
+    silent on Linux, so the package verdict would depend on where the tree sits. A link
+    into the mis-cased directory is still caught by the link case check.
+    """
+    child, spelling = disk_entry(base, name)
+    return child is not None and spelling is None and child.is_dir()
+
+
+def mis_cased_distribution_files(package):
+    """On-disk paths of distribution files that are present but spelled wrong.
+
+    The distribution checks already report each of these once as a spelling defect, so the
+    unreferenced check must not report the same file again as an orphan. Only the exact
+    on-disk path is exempt: where case matters, a separate `license` file next to a correct
+    `LICENSE` is a different file that nothing references, and it stays reported.
+    """
+    exempt = set()
+    for name in (*REQUIRED_DISTRIBUTION_FILES, OPTIONAL_UI_FILE):
+        _, problem = exact_path(package, name)
+        if problem is None or problem == MISSING:
+            continue
+        candidate, _ = disk_path(package, name)
+        if candidate is not None and candidate.is_file():
+            exempt.add(candidate.relative_to(package).as_posix())
+    return exempt
+
+
 def markdown_documents(root):
     """Every Markdown document the validator reads, hidden paths excluded.
 
@@ -301,7 +382,80 @@ def reachable_files(entry, scanned):
             link = resolve_link(current, destination, package)
             if link.status == OK:
                 pending.append(link.target)
+            elif link.status == NO_ENTRY:
+                # The directory link is reported once, by the link check. Counting its files
+                # as unreachable as well would report that one defect once per file and call
+                # them orphaned, which is not what went wrong.
+                pending.extend(link.target.rglob("*"))
     return reached
+
+
+def announced_packages(readme, links, entries):
+    """Package directories the README links, counting any file inside them.
+
+    The table links an entrypoint, but a README that says "see
+    [the protocol](pr-review/references/protocol/index.md)" announces the package too, and
+    reporting that as `not announced` states something untrue. Comparing the resolved
+    target against the package directory makes every way of mentioning the package count.
+
+    A `NO_ENTRY` target counts as well: the link points at a directory inside the package
+    that has no landing document, which the link check already reports. Dropping the
+    announcement on top of that would add a second error saying the README never mentioned
+    a package it does mention.
+    """
+    packages = [entry.parent for entry in entries]
+    announced = set()
+    for destination in links:
+        link = resolve_link(readme, destination, readme.parent)
+        if link.status not in (OK, NO_ENTRY) or link.target is None:
+            continue
+        target = link.target.resolve()
+        for package in packages:
+            if target == package or package.resolve() in target.parents:
+                announced.add(package)
+    return announced
+
+
+def readme_announcement(root, entries):
+    """The README's announced packages, or None when the check has nothing to compare.
+
+    Reading the README again here is what lets the `PASS` line say whether the cross-check
+    ran: one small file, and a `PASS` line that names a check it skipped is worse evidence
+    than the extra read costs.
+
+    The root is resolved first because `resolve_link` compares the target's resolved path
+    against the boundary: an unresolved root, such as `/tmp/...` behind a symlink, would make
+    every link read as `escapes` and silently leave this helper with no announcement.
+    """
+    root = Path(root).resolve()
+    readme, spelling = disk_entry(root, "README.md")
+    if readme is None or spelling is not None or not readme.is_file():
+        return None
+    try:
+        text = readme.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    announced = announced_packages(readme, tuple(markdown_links(text)), entries)
+    return announced or None
+
+
+def unannounced_packages(root, entries, scanned):
+    """Skill packages the root README does not link; None when that README announces none.
+
+    The README table is how a reader learns which packages exist, and nothing compared it
+    against the tree: a fourth package would ship and be discovered by nobody. The reverse
+    direction already fails as a missing link target, so this closes the other half. A
+    README that links no package at all is left alone, which keeps the check usable on a
+    tree whose README has nothing to do with skills.
+    """
+    readme, spelling = disk_entry(root, "README.md")
+    if readme is None or spelling is not None or not readme.is_file():
+        return None
+    _, links, _ = scanned.get(readme, (None, (), None))
+    announced = announced_packages(readme, links, entries)
+    if not announced:
+        return None
+    return [entry.parent.name for entry in entries if entry.parent not in announced]
 
 
 def validate(root):
@@ -320,10 +474,25 @@ def validate(root):
                 continue
             child, spelling = disk_entry(directory, "SKILL.md")
             has_entrypoint = child is not None and child.is_file() and spelling is None
-            if not has_entrypoint and any(
-                (directory / marker).exists() for marker in ("references", "agents", "assets")
-            ):
-                errors.append(f"{directory.name}: missing SKILL.md entrypoint")
+            if not has_entrypoint:
+                if any(exact_directory(directory, marker) for marker in MARKER_DIRECTORIES):
+                    errors.append(f"{directory.name}: missing SKILL.md entrypoint")
+                else:
+                    # A marker spelled with the wrong case is still a directory that looks
+                    # like a package without an entrypoint. Naming the spelling keeps the
+                    # finding on both platforms instead of trading it for the verdict.
+                    marker_mismatch = marker_directory_mismatch(directory)
+                    if marker_mismatch:
+                        errors.append(
+                            f"{directory.name}: marker directory case differs "
+                            f"from on-disk spelling: {marker_mismatch}"
+                        )
+    # The root license is what every package copies from, so a mis-cased spelling is
+    # reported once here rather than silently skipping the comparison below: before this,
+    # the comparison ran on a case-insensitive filesystem and not on Linux.
+    repo_license, repo_license_problem = exact_path(root, "LICENSE")
+    if repo_license_problem is not None and repo_license_problem != MISSING:
+        errors.append(f"LICENSE {repo_license_problem}")
     if not entries:
         return errors + ["No skill entrypoints found"]
     documents = sorted(markdown_documents(root))
@@ -376,12 +545,14 @@ def validate(root):
                     raise ValueError("unfinished skill scaffold")
             except (ValueError, yaml.YAMLError) as exc:
                 errors.append(f"{entry.relative_to(root).as_posix()}: {exc}")
-        for filename in REQUIRED_DISTRIBUTION_FILES:
-            if not (package / filename).is_file():
+        distribution = {name: exact_path(package, name) for name in REQUIRED_DISTRIBUTION_FILES}
+        for filename, (_, problem) in distribution.items():
+            if problem == MISSING:
                 errors.append(f"{package.name}: missing {filename} for standalone distribution")
-        license_path = package / "LICENSE"
-        repo_license = root / "LICENSE"
-        if license_path.is_file() and repo_license.is_file():
+            elif problem is not None:
+                errors.append(f"{package.name}: {filename} {problem}")
+        license_path, license_problem = distribution["LICENSE"]
+        if license_problem is None and repo_license_problem is None:
             texts = {}
             for path in (repo_license, license_path):
                 try:
@@ -390,8 +561,13 @@ def validate(root):
                     errors.append(f"{path.relative_to(root).as_posix()}: {exc}")
             if len(texts) == 2 and texts[license_path].strip() != texts[repo_license].strip():
                 errors.append(f"{package.name}: LICENSE differs from repository license")
-        ui = package / OPTIONAL_UI_FILE
-        if ui.exists():
+        ui, ui_problem = exact_path(package, OPTIONAL_UI_FILE)
+        if ui_problem is not None:
+            # Absent stays silent because the file is optional; a mis-cased spelling is not
+            # optional, because the host reads this path exactly as written.
+            if ui_problem != MISSING:
+                errors.append(f"{package.name}: {OPTIONAL_UI_FILE} {ui_problem}")
+        else:
             try:
                 config = yaml.safe_load(ui.read_text(encoding="utf-8"))
                 if not isinstance(config, dict):
@@ -413,16 +589,22 @@ def validate(root):
                     raise ValueError("implicit invocation unexpectedly disabled")
             except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
                 errors.append(f"{ui.relative_to(root).as_posix()}: {exc}")
+    unannounced = unannounced_packages(root, entries, scanned)
+    if unannounced is not None:
+        errors.extend(
+            f"{name}: skill package is not announced in README.md" for name in unannounced
+        )
     for entry in entries:
         reached = reachable_files(entry, scanned)
         if reached is None:
             continue
         package = entry.parent
+        exempt = mis_cased_distribution_files(package)
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
             if not path.is_file() or hidden_segment(relative):
                 continue
-            if relative in UNREFERENCED_ALLOWED or path in reached:
+            if relative in UNREFERENCED_ALLOWED or relative in exempt or path in reached:
                 continue
             errors.append(f"{package.name}: unreferenced file: {relative}")
     anchor_cache = {}
@@ -507,9 +689,14 @@ def main():
     if errors:
         print(f"Validation failed: {len(errors)} error(s)")
         return 1
+    root = args.root.resolve()
+    entries = skill_entrypoints(root)
+    # Naming a check the run skipped would make the PASS line unusable as evidence, so the
+    # wording follows whether the README cross-check actually had anything to compare.
+    coverage = " and README coverage" if readme_announcement(root, entries) else ""
     print(
-        f"PASS: {len(skill_entrypoints(args.root))} skill packages; YAML, distribution files, "
-        "fences, local link targets and unreferenced files"
+        f"PASS: {len(entries)} skill packages; YAML, distribution files, "
+        f"fences, local link targets, unreferenced files{coverage}"
     )
     return 0
 

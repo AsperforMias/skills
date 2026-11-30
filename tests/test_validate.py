@@ -255,14 +255,17 @@ class PackageValidationTests(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertTrue("on-disk name" in errors[0] and "Guide.md" in errors[0])
 
-    def test_directory_link_without_entry_document_is_reported(self):
+    def test_directory_link_without_entry_document_is_reported_once(self):
         (self.skill / "references/other.md").write_text("# Other\n", encoding="utf-8")
-        self.write_skill("Read [refs](references/).\n")
+        self.write_skill("Read [refs](references/).\n", reference="")
         errors = validate(self.root)
-        self.assertTrue(any("no index.md or SKILL.md" in error for error in errors))
-        # The file inside the directory is still unreachable, but it is not the defect.
-        self.assertTrue(any("other.md" in error for error in errors))
-        self.assertFalse(any("details.md" in error for error in errors))
+        # One defect, one error. The files inside are accounted for by the unresolved
+        # directory, so they no longer surface again as unreferenced: the reader was pointed
+        # at the directory, and the defect is that the directory has no landing document.
+        self.assertEqual(
+            ["sample-skill/SKILL.md: directory link has no index.md or SKILL.md: references/"],
+            errors,
+        )
 
     def test_directory_link_resolves_to_entry_document(self):
         (self.skill / "references/index.md").write_text("# Index\n", encoding="utf-8")
@@ -357,6 +360,24 @@ class PackageValidationTests(unittest.TestCase):
             self.assertEqual(0, main())
         self.assertIn("PASS: 1 skill packages", output.getvalue())
 
+    def test_pass_line_names_the_readme_check_only_when_it_ran(self):
+        # A PASS line that names a check the run skipped cannot be used as evidence that the
+        # check ran, so the wording follows whether the README announced any package.
+        def pass_line():
+            output = io.StringIO()
+            with (
+                mock.patch.object(sys, "argv", ["validate.py", "--root", str(self.root)]),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(0, main())
+            return output.getvalue()
+
+        self.assertNotIn("README coverage", pass_line())
+        (self.root / "README.md").write_text(
+            "| [sample](sample-skill/SKILL.md) |\n", encoding="utf-8"
+        )
+        self.assertIn("README coverage", pass_line())
+
     def test_lowercase_entrypoint_is_not_an_entrypoint_on_any_platform(self):
         # `skill.md` differs from `SKILL.md` by case only. The glob used to match it on a
         # case-insensitive filesystem and hand back a `SKILL.md` path that the scan never
@@ -379,6 +400,140 @@ class PackageValidationTests(unittest.TestCase):
         self.assertEqual([self.skill / "SKILL.md"], skill_entrypoints(self.root))
         self.assertIsNone(entrypoint_case_mismatch(self.skill))
         self.assertEqual([], validate(self.root))
+
+    def test_mis_cased_distribution_files_are_reported(self):
+        # A file named `license` is absent on Linux and present on macOS. Judging the name
+        # exactly gives one verdict on both, and one error instead of an orphan report too.
+        for name, on_disk in (("LICENSE", "license"), ("NOTICE", "notice")):
+            with self.subTest(name=name):
+                (self.skill / name).rename(self.skill / on_disk)
+                errors = validate(self.root)
+                (self.skill / on_disk).rename(self.skill / name)
+                self.assertEqual(
+                    [f"sample-skill: {name} case differs from on-disk spelling: {on_disk}"],
+                    errors,
+                )
+
+    def test_mis_cased_ui_metadata_is_reported(self):
+        agents = self.skill / "agents"
+        agents.mkdir()
+        (agents / "openai.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "interface": {
+                        "default_prompt": "$sample-skill review this package",
+                        "short_description": "Validate one sample skill package.",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        (agents / "openai.yaml").rename(agents / "OpenAI.yaml")
+        # The metadata itself is fine; only its spelling would keep the host from reading it.
+        self.assertEqual(
+            [
+                "sample-skill: agents/openai.yaml case differs from on-disk spelling: "
+                "agents/OpenAI.yaml"
+            ],
+            validate(self.root),
+        )
+
+    def test_mis_cased_marker_directory_is_reported_as_a_spelling(self):
+        # `References/` carries the marker name only by case. Counting it as a marker made
+        # `missing SKILL.md entrypoint` appear where case is folded alone; ignoring it moved
+        # the silence to every platform instead. The spelling is what both platforms agree on.
+        stray = self.root / "not-a-skill" / "References"
+        stray.mkdir(parents=True)
+        (stray / "notes.md").write_text("# Notes\n", encoding="utf-8")
+        self.assertEqual(
+            ["not-a-skill: marker directory case differs from on-disk spelling: References"],
+            validate(self.root),
+        )
+
+    def test_package_must_be_announced_in_readme(self):
+        another = self.root / "another-skill"
+        another.mkdir()
+        (another / "SKILL.md").write_text(
+            "---\nname: another-skill\ndescription: Use when testing another package.\n"
+            "license: Apache-2.0\n---\n\n# Another\n",
+            encoding="utf-8",
+        )
+        for name in ("LICENSE", "NOTICE"):
+            (another / name).write_bytes((self.skill / name).read_bytes())
+        readme = self.root / "README.md"
+        # A README that links no package is not a package index, so it is left alone.
+        readme.write_text("# Repository\n\nNothing about skills.\n", encoding="utf-8")
+        self.assertEqual([], validate(self.root))
+        readme.write_text("| [sample](sample-skill/SKILL.md) |\n", encoding="utf-8")
+        self.assertEqual(
+            ["another-skill: skill package is not announced in README.md"],
+            validate(self.root),
+        )
+        readme.write_text(
+            "| [sample](sample-skill/SKILL.md) | [another](another-skill/SKILL.md) |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual([], validate(self.root))
+        # Mentioning the package by a file inside it announces it too: the check is that the
+        # README names the package, not that it names one particular file of it.
+        readme.write_text(
+            "| [sample](sample-skill/references/details.md) | [another](another-skill/SKILL.md) |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual([], validate(self.root))
+
+    def test_directory_link_without_an_entry_document_still_announces_the_package(self):
+        # The README does mention this package. The missing landing document is the link
+        # check's finding; repeating it as `not announced` would state something untrue.
+        another = self.root / "another-skill"
+        (another / "references").mkdir(parents=True)
+        (another / "references/details.md").write_text("# Details\n", encoding="utf-8")
+        (another / "SKILL.md").write_text(
+            "---\nname: another-skill\ndescription: Use when testing another package.\n"
+            "license: Apache-2.0\n---\n\nRead [details](references/details.md).\n",
+            encoding="utf-8",
+        )
+        for name in ("LICENSE", "NOTICE"):
+            (another / name).write_bytes((self.skill / name).read_bytes())
+        (self.root / "README.md").write_text(
+            "| [sample](sample-skill/SKILL.md) | [another](another-skill/references/) |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            ["README.md: directory link has no index.md or SKILL.md: another-skill/references/"],
+            validate(self.root),
+        )
+
+    def test_absent_optional_file_is_not_reported_as_mis_cased(self):
+        # A mis-cased `Agents/` directory matches the optional UI path by case only. The walk
+        # now reaches the file, so an absent `openai.yaml` stays absent instead of being
+        # reported as a mis-cased one.
+        agents = self.skill / "Agents"
+        agents.mkdir()
+        (agents / "notes.md").write_text("# Notes\n", encoding="utf-8")
+        self.write_skill("Read [notes](Agents/notes.md).\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_mis_cased_root_license_is_reported(self):
+        # Skipping the comparison silently also hid this: the same tree compared licenses on
+        # macOS and skipped the comparison on Linux.
+        (self.root / "LICENSE").rename(self.root / "license")
+        self.assertEqual(
+            ["LICENSE case differs from on-disk spelling: license"], validate(self.root)
+        )
+
+    def test_a_separate_mis_cased_file_is_still_reported(self):
+        # `LICENSE` and `license` coexist only where case matters. The spelling exemption
+        # covers the file the distribution check rejected, not every file whose name folds
+        # to the same string.
+        probe = self.skill / "case-probe"
+        probe.write_text("", encoding="utf-8")
+        folds = (self.skill / "CASE-PROBE").exists()
+        probe.unlink()
+        if folds:
+            self.skipTest("this filesystem folds case, so both spellings cannot coexist")
+        (self.skill / "license").write_text("Extra copy\n", encoding="utf-8")
+        self.assertEqual(["sample-skill: unreferenced file: license"], validate(self.root))
 
     def test_skill_directory_without_entrypoint_is_reported(self):
         (self.skill / "SKILL.md").unlink()
