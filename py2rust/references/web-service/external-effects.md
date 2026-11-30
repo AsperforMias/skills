@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。导入本专档不扩大任何外部写权限；§8 的长任务与管理员 SSE 属于可选产品附录，只在任务明确包含该功能时适用。
+> 外部写权限沿用任务已有授权；§8 的长任务与管理员 SSE 属于可选产品附录，只在任务明确包含该功能时适用。
 
 # 外部副作用对齐：对象存储 / 消息队列 / 第三方 API
 

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。通用证据分类、强制 Rust、真实入口身份与性能判据仍按 py2rust 核心 §3 / §7 / §8；本文件只补该栈细节。目标项目已有约定优先于本专档模板。非 JSON 产物仍须遵守核心 §8 的无损比较与规范化登记规则。
+> 非 JSON 产物的无损比较与规范化登记按核心 §8，本文件只补该栈细节。
 
 # 非 JSON 产物的契约对齐（xlsx / zip / HTML / 文件流）
 

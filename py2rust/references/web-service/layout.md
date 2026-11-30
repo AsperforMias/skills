@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。四层目录是目标项目没有既有分层时的起始模板；已有分层、文件命名和 SSOT 位置优先。
+> 四层目录是目标项目没有既有分层时的起始模板；已有分层、文件命名和 SSOT 位置优先。
 
 # 四层目录、布局阈值与 SSOT 文档
 

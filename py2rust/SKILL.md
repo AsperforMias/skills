@@ -1,6 +1,6 @@
 ---
 name: py2rust
-description: Use when profiling a Python project and considering Rust for a performance-sensitive unit, or when planning a complete Python-to-Rust application migration. 适用于 Python 项目的 Rust 性能优化或完整迁移，不用于一般 Rust 编码。
+description: Use when profiling a Python project and considering Rust for a performance-sensitive unit, planning a complete Python-to-Rust application migration, or migrating a FastAPI / SQLAlchemy service to axum / sqlx endpoint by endpoint. 适用于 Python 项目的 Rust 性能优化、完整迁移，以及 FastAPI 服务逐接口迁移到 axum，不用于一般 Rust 编码。
 license: Apache-2.0
 ---
 
@@ -19,7 +19,7 @@ license: Apache-2.0
 
 ## Web 服务专档（可选）
 
-仅当目标是 FastAPI / SQLAlchemy 服务逐接口迁移到 axum / sqlx 时，读[Web 服务专档](references/web-service/index.md)。它提供参考侧 500 边界预修、夹具隔离 golden、静态预检、离线 parity、非 JSON 产物对照与 CI/CD 工具链。固定栈、R1–R9、四层目录和 Docker 示例只是该场景的起始模板；三类证据、强制 Rust、真实入口身份、性能判据和门禁仍按本文件及[正确性](references/correctness.md)、[门禁](references/gates.md)、[语义](references/semantics.md)执行，HTTP 双跑不能替代这些证据。
+目标是 FastAPI / SQLAlchemy 服务逐接口迁移到 axum / sqlx 时，读[Web 服务专档](references/web-service/index.md)：参考侧 500 边界预修、夹具隔离 golden、静态预检、离线 parity、非 JSON 产物对照与 CI/CD 工具链。专档服从本文件的证据与门禁，HTTP 双跑替代不了强制 Rust、真实入口身份与性能证据。
 
 ## 必须守住的迁移判据
 

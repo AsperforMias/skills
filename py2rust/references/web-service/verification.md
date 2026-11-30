@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。项目已声明、当前可用的原生入口优先；Docker 与脚本只是示例，不构成安装或重建环境的要求。CI 受测 SHA、命令与选择集的证据仍按核心 §7。
+> 项目已声明、当前可用的原生入口优先，Docker 与脚本只是示例；CI 受测 SHA、命令与选择集的证据按核心 §7。
 
 # 验证链：容器构建、离线回放、静态预检、轮次台账
 
