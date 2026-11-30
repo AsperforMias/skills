@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。A/B/C 差异分类与批次编排是本专档约定，不取代核心 §3 的三类证据（行为测试、无损差分、真实入口与构建身份）；冲突时以核心为准。
+> A/B/C 差异分类与批次编排是本专档约定，与核心 §3 的三类证据并行，替代不了其中任何一类。
 
 # 契约优先迁移方法论
 

@@ -27,4 +27,4 @@
 |---|---|
 | FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移 | [web-service/index.md](web-service/index.md) |
 
-专档只在目标栈匹配时加载。它的固定技术栈、代码规则与 CI 示例不覆盖本索引中的通用证据、门禁和语义判据；冲突时以通用部分为准。
+专档只在目标栈匹配时加载，范围与优先级见专档索引。

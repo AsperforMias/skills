@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。golden 的无损编码、语义矩阵与规范化登记以 py2rust 核心 §8 为准；本文件只补数据库与 HTTP 响应采集细节。
+> golden 的无损编码、语义矩阵与规范化登记按核心 §8，本文件只补数据库与 HTTP 响应采集细节。
 
 # 契约采集：探库、golden、错误文案与字段序
 

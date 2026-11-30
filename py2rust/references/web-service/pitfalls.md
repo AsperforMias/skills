@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 AND MIT -->
 <!-- Web 服务专档；改编自 py2rs-migration-expert 1.5.0，来源与许可见 provenance.md。 -->
-> 适用：FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移。条目来自历史项目，不要求逐条命中；先按目标项目当前版本、依赖和入口核实，再决定是否适用。
+> 条目来自历史项目；先按目标项目当前版本、依赖和入口核实，再决定是否适用。
 
 # 高频坑与定位手段
 
