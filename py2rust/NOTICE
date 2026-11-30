@@ -4,5 +4,12 @@ Copyright 2026 Dubbogo Skills contributors
 Workflow material adapted from Python-to-Rust migration materials supplied by
 the maintainers. See references/provenance.md for transformation scope.
 
+The optional web-service profile under references/web-service, scripts/web-service
+and assets/web-service is adapted from the py2rs-migration-expert 1.5.0
+fastapi-to-rust-migration package. Its plugin metadata declares MIT and names
+WorkBuddy Community as author; the source package did not include a standalone
+LICENSE file. This profile retains that attribution. See
+references/web-service/provenance.md for the exact scope and source digest.
+
 Apache, Apache Software Foundation and related marks belong to their
 respective owners. This package does not claim ASF project status or endorsement.

@@ -17,5 +17,13 @@
       "working_tree_sha256": "84be0c11190aef04da5996d32f7769d9717e30efec4ef06be982aa3d86e57d54",
       "modified_from_input": false
     }
+  ],
+  "additional_imports": [
+    {
+      "imported_at": "2026-11-30",
+      "material": "py2rs-migration-expert 1.5.0 web-service profile",
+      "working_tree_sha256": "b2bd0a711f791bfd35187f847b98ef1b52620cf855182cffc825a58abbf666f4",
+      "modified_from_input": true
+    }
   ]
 }

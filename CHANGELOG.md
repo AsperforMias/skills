@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Add an optional FastAPI / SQLAlchemy → axum / sqlx profile to `py2rust`: 500-boundary pre-fix gate, fixture-isolated golden, static preflight, offline parity, artifact diff and CI/CD toolchain. The profile defers to core evidence and gate rules, and does not expand write, deployment or review permissions.
+
 ## v0.1.3 - 2026-11-30
 
 - Report a non-string frontmatter key as `unsupported frontmatter fields` instead of crashing and dropping every other finding (#16).

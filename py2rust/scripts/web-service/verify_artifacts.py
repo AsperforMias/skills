@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""通用脚本源：非 JSON 产物的语义对照（xlsx / zip / bytes）。
+
+构建时由 sync_scripts_v2.py 复制进技能包 scripts/ 目录。
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import struct
+import sys
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+
+def _ulp_diff(a: float, b: float) -> int:
+    """两个 float 的 bit pattern 距离（ULP 差）。"""
+    ia = struct.unpack("<q", struct.pack("<d", a))[0]
+    ib = struct.unpack("<q", struct.pack("<d", b))[0]
+    return abs(ia - ib)
+
+
+def cmp_xlsx(py_path: Path, rs_path: Path, rel_tol: float) -> int:
+    try:
+        from openpyxl import load_workbook
+    except ImportError:
+        print("ERROR: xlsx 对照需要 openpyxl（pip install openpyxl）", file=sys.stderr)
+        return 2
+
+    wa = load_workbook(py_path, data_only=True, read_only=True)
+    wb = load_workbook(rs_path, data_only=True, read_only=True)
+    names_a, names_b = wa.sheetnames, wb.sheetnames
+    if names_a != names_b:
+        print(f"FAIL sheet 列表不同: {names_a} != {names_b}")
+        return 1
+
+    failed = 0
+    ulp_hits: list[tuple[str, int, int, int]] = []
+    for name in names_a:
+        rows_a = list(wa[name].iter_rows(values_only=True))
+        rows_b = list(wb[name].iter_rows(values_only=True))
+        if len(rows_a) != len(rows_b):
+            print(f"FAIL [{name}] 行数 {len(rows_a)} != {len(rows_b)}")
+            failed += 1
+            continue
+        for r, (ra, rb) in enumerate(zip(rows_a, rows_b), 1):
+            if len(ra) != len(rb):
+                print(f"FAIL [{name}] 第 {r} 行列数 {len(ra)} != {len(rb)}")
+                failed += 1
+                continue
+            for c, (x, y) in enumerate(zip(ra, rb), 1):
+                if isinstance(x, float) and isinstance(y, float):
+                    ulp = _ulp_diff(x, y)
+                    if ulp:
+                        ulp_hits.append((name, r, c, ulp))
+                    if not math.isclose(x, y, rel_tol=rel_tol, abs_tol=0.0):
+                        print(f"FAIL [{name}] ({r},{c}) 浮点 {x!r} != {y!r} (ulp={ulp})")
+                        failed += 1
+                elif x != y:
+                    print(f"FAIL [{name}] ({r},{c}) {x!r} != {y!r}")
+                    failed += 1
+                    if failed > 20:
+                        print("... 差异过多，只打印前 20 条")
+                        return 1
+    if ulp_hits:
+        print(f"NOTE ULP 差 {len(ulp_hits)} 处（已在 rel_tol={rel_tol} 内容差内）: "
+              f"{ulp_hits[:5]}")
+    if failed:
+        return 1
+    print(f"OK xlsx 逐格一致（{len(names_a)} 个 sheet，rel_tol={rel_tol}）")
+    return 0
+
+
+def cmp_zip(py_path: Path, rs_path: Path, unordered: bool) -> int:
+    with zipfile.ZipFile(py_path) as za, zipfile.ZipFile(rs_path) as zb:
+        na, nb = za.namelist(), zb.namelist()
+        if unordered:
+            if Counter(na) != Counter(nb):
+                print(f"FAIL 条目集合不同: {set(na) ^ set(nb)}")
+                return 1
+        elif na != nb:
+            print(f"FAIL 条目名/顺序不同: python={na} rust={nb}")
+            return 1
+        for name in sorted(set(na)):
+            a, b = za.read(name), zb.read(name)
+            if a != b:
+                at, bt = a[:40], b[:40]
+                print(f"FAIL 条目内容不同: {name} ({len(a)}B vs {len(b)}B) "
+                      f"head={at!r} / {bt!r}")
+                return 1
+    print(f"OK zip 逐条一致（{len(na)} 个条目，unordered={unordered}）")
+    return 0
+
+
+def cmp_bytes(py_path: Path, rs_path: Path) -> int:
+    a, b = py_path.read_bytes(), rs_path.read_bytes()
+    if len(a) != len(b):
+        print(f"FAIL 长度不同: {len(a)} != {len(b)}")
+        return 1
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            print(f"FAIL 首个差异在第 {i} 字节: 0x{x:02x} != 0x{y:02x}")
+            return 1
+    print(f"OK 逐字节一致（{len(a)} 字节）")
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="非 JSON 产物语义对照")
+    sub = p.add_subparsers(dest="kind", required=True)
+
+    q = sub.add_parser("xlsx", help="逐格对照（需要 openpyxl）")
+    q.add_argument("python_file", type=Path)
+    q.add_argument("rust_file", type=Path)
+    q.add_argument("--rel-tol", type=float, default=1e-15)
+
+    q = sub.add_parser("zip", help="条目名与内容逐条对照")
+    q.add_argument("python_file", type=Path)
+    q.add_argument("rust_file", type=Path)
+    q.add_argument("--unordered", action="store_true", help="条目顺序无契约意义时按集合比")
+
+    q = sub.add_parser("bytes", help="逐字节对照（HTML / 文本 / 任意文件）")
+    q.add_argument("python_file", type=Path)
+    q.add_argument("rust_file", type=Path)
+
+    args = p.parse_args()
+    if not args.python_file.is_file() or not args.rust_file.is_file():
+        print("ERROR: 输入文件不存在", file=sys.stderr)
+        return 2
+    if args.kind == "xlsx":
+        return cmp_xlsx(args.python_file, args.rust_file, args.rel_tol)
+    if args.kind == "zip":
+        return cmp_zip(args.python_file, args.rust_file, args.unordered)
+    return cmp_bytes(args.python_file, args.rust_file)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

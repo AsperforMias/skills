@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+# 用途：schema lint —— 把 PG 列类型快照与 Rust repo 层取值点做静态核对，
+#       在写码后 1 秒发现 int4/int8 之类类型错（历史批次踩过的坑），
+#       不用等到容器 test 报 500。架构决策 禁用 sqlx 编译期宏，此脚本是
+#       「用契约测试补偿」的一环；配合阶段 0 的 SQL 预探。
+# 红线：只读 information_schema；不连业务表写操作；不打印凭据值。
+# 命令：
+#   python scripts/schema_lint.py refresh       # 连库刷新 output/schema_snapshot.json
+#   python scripts/schema_lint.py check        # 静态核对并输出报告（不连库）
+#   python scripts/schema_lint.py column <名>  # 查某列在哪些表、什么类型
+import argparse
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+
+from _config import crate_root, env_file, rs_root
+
+ROOT = rs_root()
+SNAPSHOT = ROOT / "output/schema_snapshot.json"
+REPO = crate_root() / "src/repo"
+
+# PG data_type -> 允许的 Rust 类型（按项目实际用法收敛，不做全量映射）。
+ALLOWED = {
+    "smallint": {"i16", "i32"},
+    "integer": {"i32"},
+    "bigint": {"i64"},
+    "text": {"String"},
+    "character varying": {"String"},
+    "character": {"String"},
+    "uuid": {"String"},
+    "boolean": {"bool"},
+    "jsonb": {"Value"},
+    "json": {"Value"},
+    "numeric": {"Decimal", "f64", "i64"},
+    "double precision": {"f64"},
+    "real": {"f32"},
+    "date": {"NaiveDate"},
+    "timestamp without time zone": {"NaiveDateTime", "DateTime<Utc>"},
+    "timestamp with time zone": {"DateTime<Utc>"},
+    "ARRAY": {"Vec<String>", "Vec<i32>", "Value"},
+}
+
+# `try_get::<T, _>("col")` / `let x: T = row.try_get("col")` / `get::<T, _>("col")`
+RE_TURBO = re.compile(r"(?:try_get|get)\s*::<\s*([A-Za-z0-9_:<>, ]+?)\s*,\s*_\s*>\s*\(\s*\"([a-z_][a-z0-9_]*)\"")
+RE_LET = re.compile(
+    r"let\s+\w+\s*:\s*([A-Za-z0-9_:<>, ]+?)\s*=\s*\w+\.(?:try_get|get)\s*\(\s*\"([a-z_][a-z0-9_]*)\""
+)
+RE_SCALAR = re.compile(r"let\s+\w+\s*:\s*([A-Za-z0-9_:<>, ]+?)\s*=\s*sqlx::query_scalar")
+
+
+def norm_type(t: str) -> str:
+    return t.strip().replace(" ", "")
+
+
+def unwrap_option(t: str) -> str:
+    """`Option<i32>` / `Option<DateTime<Utc>>` 按内层类型核对（nullable 是另一维度）。"""
+    m = re.fullmatch(r"Option<(.+)>", t)
+    return unwrap_option(m.group(1)) if m else t
+
+
+def cmd_refresh() -> int:
+    try:
+        import asyncpg
+    except ImportError:
+        print("ERROR: 需要 asyncpg（用 <PY_PROJECT>/.venv/Scripts/python.exe）", file=sys.stderr)
+        return 1
+    cfg = {}
+    for line in env_file().read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            cfg[k.strip()] = v.strip().strip('"').strip("'")
+    uri = cfg["DATABASE_URI"].replace("postgresql+asyncpg://", "postgres://").split("?")[0]
+
+    async def go():
+        conn = await asyncpg.connect(uri)
+        rows = await conn.fetch(
+            "SELECT table_name, column_name, data_type, is_nullable, udt_name "
+            "FROM information_schema.columns WHERE table_schema='public' "
+            "ORDER BY table_name, ordinal_position"
+        )
+        await conn.close()
+        return [
+            {
+                "table": r["table_name"],
+                "column": r["column_name"],
+                "type": r["data_type"],
+                "nullable": r["is_nullable"] == "YES",
+                "udt": r["udt_name"],
+            }
+            for r in rows
+        ]
+
+    cols = asyncio.run(go())
+    SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
+    SNAPSHOT.write_text(json.dumps({"columns": cols}, ensure_ascii=False, indent=1) + "\n",
+                        encoding="utf-8", newline="\n")
+    tables = len({c["table"] for c in cols})
+    print(f"OK 快照 {len(cols)} 列 / {tables} 表 -> {SNAPSHOT}")
+    return 0
+
+
+def load_snapshot() -> list[dict]:
+    if not SNAPSHOT.is_file():
+        raise SystemExit("ERROR: 无 schema 快照，先跑 `refresh`")
+    return json.loads(SNAPSHOT.read_text(encoding="utf-8"))["columns"]
+
+
+def collect_sites() -> list[dict]:
+    sites = []
+    for p in sorted(REPO.rglob("*.rs")):
+        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            for m in RE_TURBO.finditer(line):
+                sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
+                              "rust": norm_type(m.group(1)), "column": m.group(2), "form": "turbofish"})
+            for m in RE_LET.finditer(line):
+                sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
+                              "rust": norm_type(m.group(1)), "column": m.group(2), "form": "let"})
+            for m in RE_SCALAR.finditer(line):
+                sites.append({"file": str(p.relative_to(ROOT)), "line": lineno,
+                              "rust": norm_type(m.group(1)), "column": "count(*)", "form": "query_scalar"})
+    return sites
+
+
+def cmd_check(args) -> int:
+    cols = load_snapshot()
+    by_name: dict[str, list[dict]] = {}
+    for c in cols:
+        by_name.setdefault(c["column"], []).append(c)
+    sites = collect_sites()
+    bad, ok, unknown, partial = [], 0, 0, 0
+    for s in sites:
+        col = s["column"]
+        if col == "count(*)":
+            # SQL COUNT(*) 恒为 int8；query_scalar 的目标类型必须是 i64。
+            if unwrap_option(s["rust"]) not in {"i64"}:
+                bad.append((s, "COUNT(*) 是 int8，需要 i64"))
+            else:
+                ok += 1
+            continue
+        candidates = by_name.get(col, [])
+        if not candidates:
+            unknown += 1
+            continue  # SQL 别名 / 表达式列，静态无法判定
+        types = {c["type"] for c in candidates}
+        allowed = set().union(*(ALLOWED.get(t, set()) for t in types))
+        if not allowed:
+            unknown += 1
+        elif unwrap_option(s["rust"]) in allowed:
+            ok += 1
+            if len(types) > 1:
+                partial += 1
+        else:
+            where = ", ".join(f"{c['table']}.{c['column']}:{c['type']}" for c in candidates[:3])
+            bad.append((s, f"PG 允许 {sorted(allowed)}，实际 {s['rust']}（{where}）"))
+    print(f"# schema lint：{len(sites)} 个取值点 / 快照 {len(cols)} 列\n")
+    print(f"- 匹配：{ok}（其中多表同名 {partial}）")
+    print(f"- 无法判定：{unknown}（SQL 别名 / 表达式列，属正常）")
+    print(f"- **疑似类型不匹配：{len(bad)}**")
+    for s, why in bad[:30]:
+        print(f"  - {s['file']}:{s['line']}  {s['form']} {s['rust']} <- {s['column']}：{why}")
+    if args.json:
+        print("\n" + json.dumps({"ok": ok, "unknown": unknown, "bad": [
+            {"site": s, "reason": why} for s, why in bad]}, ensure_ascii=False, indent=2))
+    # 只作提示，不因多表同名/无法判定而阻断；确定不匹配才非零。
+    return 1 if bad else 0
+
+
+def cmd_column(name: str) -> int:
+    cols = [c for c in load_snapshot() if c["column"] == name]
+    if not cols:
+        print(f"库中无列名 {name}")
+        return 1
+    print(f"{name}: {len(cols)} 处")
+    for c in cols[:40]:
+        print(f"  {c['table']:38s} {c['type']:28s} nullable={c['nullable']}")
+    print(f"  -> 建议 Rust 类型: {sorted(set().union(*(ALLOWED.get(c['type'], set()) for c in cols))) or '未映射'}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("refresh").set_defaults(func=lambda a: cmd_refresh())
+    p = sub.add_parser("check")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_check)
+    p = sub.add_parser("column")
+    p.add_argument("name")
+    p.set_defaults(func=lambda a: cmd_column(a.name))
+    args = ap.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

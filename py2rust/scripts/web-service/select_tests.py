@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""变更影响面选测：由 git diff 推出只需跑哪些测试套。
+
+配置（环境变量）：
+  FSC_RS_ROOT   必需，Rust 项目根
+  FSC_CRATE     crate 相对路径，默认 crates/app
+  FSC_TEST_MAP  可选，JSON 文件路径，内容形如 {"域目录名": ["测试套名", ...]}。
+                不配置时不按域映射，未命中的改动一律保守退回全量。
+
+用法：
+  python select_tests.py --args [--since COMMIT] [--explain]
+  默认输出选中的测试套名；--args 输出可直接拼进 cargo test 的参数。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from _config import crate, crate_root, rs_root
+
+TESTS_DIR = crate_root() / "tests"
+ALL_TESTS = sorted(p.stem for p in TESTS_DIR.glob("*.rs"))
+GLOBAL_FILES = {
+    "Cargo.toml", "Cargo.lock", "lib.rs", "main.rs", "router.rs", "mod.rs",
+    "state.rs", "db.rs", "auth.rs", "error.rs", "config.rs",
+}
+
+
+def domain_map() -> dict[str, list[str]]:
+    p = os.environ.get("FSC_TEST_MAP", "").strip()
+    if p and Path(p).is_file():
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    return {}
+
+
+def common_consumers() -> list[str]:
+    """引用 tests/common 的测试套（改公共断言只需跑它们）。"""
+    return sorted(
+        p.stem for p in TESTS_DIR.glob("*.rs")
+        if "mod common;" in p.read_text(encoding="utf-8")
+    )
+
+
+def changed_files(since: str | None) -> list[str]:
+    root = str(rs_root())
+    cmds = [
+        ["git", "-C", root, "diff", "--name-only"],
+        ["git", "-C", root, "diff", "--cached", "--name-only"],
+    ]
+    if since:
+        cmds.append(["git", "-C", root, "diff", "--name-only", f"{since}..HEAD"])
+    out: set[str] = set()
+    for cmd in cmds:
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            out.update(x.strip() for x in r.stdout.splitlines() if x.strip())
+        except OSError:
+            pass
+    return sorted(out)
+
+
+def select(files: list[str]) -> tuple[list[str], list[str], bool]:
+    """返回 (选中的测试套, 理由, 是否全量)。"""
+    prefix = crate().replace("\\", "/")
+    dm = domain_map()
+    reasons: list[str] = []
+    direct: set[str] = set()
+    for f in files:
+        if not f.startswith(prefix):
+            continue
+        rel = f[len(prefix):].lstrip("/")
+        if Path(f).name in GLOBAL_FILES:
+            return ALL_TESTS, [f"公共层改动 {f} -> 全量"], True
+        if rel.startswith("tests/"):
+            if "/parity/" in rel or "/golden/" in rel:
+                reasons.append(f"{f} -> 双跑/golden 资产，不触发 cargo test（改跑 parity --replay）")
+                continue
+            if "/common/" in rel:
+                consumers = common_consumers()
+                direct.update(consumers)
+                reasons.append(f"{f} -> 公共断言，只跑引用方 {consumers}")
+                continue
+            stem = Path(f).stem
+            if f.endswith(".rs") and stem in ALL_TESTS:
+                direct.add(stem)
+                reasons.append(f"{f} -> 直接改动测试套 {stem}")
+            else:
+                return ALL_TESTS, [f"tests/ 公共资源改动 {f} -> 全量"], True
+            continue
+        if not rel.startswith("src/"):
+            continue
+        # src/<layer>/<domain>/... 或 src/<layer>/<domain>.rs
+        parts = rel.split("/")
+        domain = parts[2] if len(parts) >= 3 else None
+        if domain and domain.endswith(".rs"):
+            domain = domain[:-3]
+        if domain and domain in dm:
+            reasons.append(f"{f} -> 域 {domain}")
+        elif len(parts) >= 4:
+            return ALL_TESTS, [f"未配置域映射 {domain} -> 全量（可设 FSC_TEST_MAP）"], True
+    picked = set(direct)
+    for r in reasons:
+        if "-> 域 " in r:
+            picked.update(dm.get(r.split("-> 域 ")[1].strip(), []))
+    if not picked:
+        return ALL_TESTS, ["无可判定改动 -> 全量"], True
+    picked &= set(ALL_TESTS)
+    return sorted(picked), reasons, False
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--since", help="额外纳入 <commit>..HEAD 的改动")
+    ap.add_argument("--args", action="store_true", help="输出 cargo test 参数而非测试套名")
+    ap.add_argument("--explain", action="store_true", help="打印映射理由")
+    a = ap.parse_args()
+    files = changed_files(a.since)
+    picked, reasons, full = select(files)
+    if a.args:
+        print("" if full else " ".join(f"--test {t}" for t in picked))
+    else:
+        print("ALL (全量)" if full else " ".join(picked))
+    if a.explain:
+        print(f"\n改动文件 {len(files)} 个：", file=sys.stderr)
+        for f in files[:20]:
+            print(f"  {f}", file=sys.stderr)
+        for r in reasons[:20]:
+            print(f"  {r}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,12 @@
+{
+  "name": "batch01_list_default",
+  "method": "GET",
+  "path": "/some/api",
+  "query": "",
+  "headers": {},
+  "body": null,
+  "expected_status": 200,
+  "purpose": "默认分页：覆盖 200 与空结果边界",
+  "ignore_fields": [],
+  "unordered_rows": []
+}

@@ -6,6 +6,8 @@
 
 ## 未发布
 
+- 为 `py2rust` 增加可选的 FastAPI / SQLAlchemy → axum / sqlx 专档：500 边界预修门禁、夹具隔离 golden、静态预检、离线 parity、产物对照与 CI/CD 工具链。专档服从核心证据与门禁，不扩大写库、部署或 review 权限。
+
 ## v0.1.3 - 2026-11-30
 
 - 非字符串 frontmatter 键报 `unsupported frontmatter fields`，不再崩溃并丢掉其余结果（#16）。
