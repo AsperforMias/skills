@@ -26,7 +26,7 @@ import sys
 
 from _config import env_file, load_cases, py_ref, rs_root
 from datetime import datetime, timezone
-from parity_diff import apply_case_normalization, parse_raw
+from parity_diff import apply_case_normalization, compare_headers, parse_raw
 from pathlib import Path
 
 ROOT = rs_root()
@@ -96,7 +96,10 @@ def db_fingerprint() -> str | None:
 
 def contract_fingerprint(cases: list[dict]) -> str:
     """case 定义（契约）指纹：内容变了就必须重录。"""
-    return sha("".join(sha(json.dumps(c, sort_keys=True, ensure_ascii=False).encode()) for c in cases).encode())
+    ordered = sorted(cases, key=lambda c: c.get("_name", ""))
+    return sha("".join(
+        sha(json.dumps(c, sort_keys=True, ensure_ascii=False).encode()) for c in ordered
+    ).encode())
 
 
 def pick_source(explicit: str | None, names: set[str]) -> Path:
@@ -143,10 +146,32 @@ def write_manifest(source: str, cases: list[dict], files: dict[str, str],
     write_text(MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
+def cmd_fingerprint(args) -> int:
+    cases = list(load_cases().values())
+    print(json.dumps({
+        "schema": 1,
+        "contract_fingerprint": contract_fingerprint(cases),
+        "case_count": len(cases),
+        "cases": sorted(c["_name"] for c in cases),
+    }, ensure_ascii=False))
+    return 0
+
+
 def cmd_record(args) -> int:
     cases = list(load_cases().values())
     names = {c["_name"] for c in cases}
     src = pick_source(args.from_run, names)
+    meta_path = src / "run.json"
+    if not meta_path.is_file():
+        print(f"ERROR: 来源缺少 {meta_path}（旧 run 无契约指纹），请重新实时双跑后再 record", file=sys.stderr)
+        return 1
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("contract_fingerprint") != contract_fingerprint(cases):
+        print("ERROR: 来源 run 的 case 契约与当前 cases/*.json 不一致 → 需重新双跑", file=sys.stderr)
+        return 1
+    if set(meta.get("cases") or []) != names:
+        print("ERROR: 来源 run 的 case 集合与当前定义不一致 → 需重新双跑", file=sys.stderr)
+        return 1
     RECORDINGS.mkdir(parents=True, exist_ok=True)
     files = {}
     for name in sorted(names):
@@ -358,20 +383,24 @@ def cmd_testclient(args) -> int:
                     status_issues.append(f"status: 期望 {expected}，实际 {r.status_code}")
                 base = RECORDINGS / f"{name}{SUFFIX}"
                 if base.is_file():
-                    old_status, _, old_body = parse_raw(
+                    old_status, old_headers, old_body, old_json_err = parse_raw(
                         base.read_text(encoding="utf-8", errors="replace")
                     )
+                    _, cur_headers, cur_body, cur_json_err = parse_raw(raw)
                     if old_status != r.status_code:
                         status_issues.insert(0, f"status: 基线 {old_status} != 当前 {r.status_code}")
-                    try:
-                        a = old_body
-                        b = json.loads(r.text)
-                        apply_case_normalization(a, c)
-                        apply_case_normalization(b, c)
-                        issues = diff_paths(a, b, "body")
-                    except json.JSONDecodeError:
-                        issues = [] if old_body == r.text else ["body: 非 JSON 无法比较"]
-                    issues = status_issues + issues
+                    header_issues = compare_headers(
+                        old_headers,
+                        cur_headers,
+                        set(c.get("ignore_headers") or []),
+                    )
+                    if old_json_err or cur_json_err:
+                        body_issues = ["body: 声明 JSON 但无法解析"]
+                    else:
+                        apply_case_normalization(old_body, c)
+                        apply_case_normalization(cur_body, c)
+                        body_issues = diff_paths(old_body, cur_body, "body")
+                    issues = status_issues + header_issues + body_issues
                     if issues:
                         mismatch += 1
                         print(f"  DIFF {name}: {issues[:3]}")
@@ -413,6 +442,8 @@ def main() -> int:
     p.set_defaults(func=cmd_record)
     p = sub.add_parser("check", help="校验基线完整性与契约/库漂移")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("fingerprint", help="输出当前 case 契约指纹（parity.sh 写入 run.json）")
+    p.set_defaults(func=cmd_fingerprint)
     p = sub.add_parser("testclient", help="进程内 ASGI 录制并与基线比对（不启服务）")
     p.add_argument("--promote", action="store_true", help="零差异时提升为新基线")
     p.set_defaults(func=cmd_testclient)

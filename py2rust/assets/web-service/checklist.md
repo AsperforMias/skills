@@ -16,7 +16,7 @@
 - [ ] 确认本批接口范围（同族、3–15 条），确认无下线接口
 - [ ] 确认用户授权范围：是否允许启动 Python 服务、是否有写族授权（本地库 + 还原夹具）
 - [ ] 环境变量已设置（`FSC_PY_REF` / `FSC_RS_ROOT` / `FSC_CRATE` / `FSC_PACKAGE` / `FSC_PYTHON` / `FSC_ENV_FILE`）
-- [ ] 并行会话已错开服务端口（`FSC_PORT`）
+- [ ] 并行会话已错开服务端口：`FSC_PORT` 与 `parity.sh` 的 `FSC_RS_BASE` 指向同一会话的端口
 - [ ] 磁盘水位检查已配置（`FSC_MIN_FREE_GB`），冷全量用独立 target 盘
 - [ ] 若涉及外部写：授权范围、白名单路径、打桩方案已确认
 - [ ] 若涉及长队列任务：producer 接口、触发条件、任务 owner、去重与状态查询范围已盘点

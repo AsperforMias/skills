@@ -26,6 +26,9 @@ def cmp_xlsx(py_path: Path, rs_path: Path, rel_tol: float) -> int:
 
     wa = load_workbook(py_path, data_only=True, read_only=True)
     wb = load_workbook(rs_path, data_only=True, read_only=True)
+    # data_only=True 读不到未缓存公式（两侧都会是 None），另开一份保留公式文本的视图。
+    fa = load_workbook(py_path, data_only=False, read_only=True)
+    fb = load_workbook(rs_path, data_only=False, read_only=True)
     names_a, names_b = wa.sheetnames, wb.sheetnames
     if names_a != names_b:
         print(f"FAIL sheet 列表不同: {names_a} != {names_b}")
@@ -36,17 +39,37 @@ def cmp_xlsx(py_path: Path, rs_path: Path, rel_tol: float) -> int:
     for name in names_a:
         rows_a = list(wa[name].iter_rows(values_only=True))
         rows_b = list(wb[name].iter_rows(values_only=True))
+        frows_a = list(fa[name].iter_rows(values_only=True))
+        frows_b = list(fb[name].iter_rows(values_only=True))
         if len(rows_a) != len(rows_b):
             print(f"FAIL [{name}] 行数 {len(rows_a)} != {len(rows_b)}")
             failed += 1
             continue
-        for r, (ra, rb) in enumerate(zip(rows_a, rows_b), 1):
+        if len(frows_a) != len(rows_a) or len(frows_b) != len(rows_b):
+            print(f"FAIL [{name}] 公式视图行数异常，无法逐格核对")
+            failed += 1
+            continue
+        for r, (ra, rb, fr_a, fr_b) in enumerate(
+            zip(rows_a, rows_b, frows_a, frows_b), 1
+        ):
             if len(ra) != len(rb):
                 print(f"FAIL [{name}] 第 {r} 行列数 {len(ra)} != {len(rb)}")
                 failed += 1
                 continue
-            for c, (x, y) in enumerate(zip(ra, rb), 1):
-                if isinstance(x, float) and isinstance(y, float):
+            for c, (x, y, fx, fy) in enumerate(zip(ra, rb, fr_a, fr_b), 1):
+                is_formula = (
+                    isinstance(fx, str) and fx.startswith("=")
+                ) or (isinstance(fy, str) and fy.startswith("="))
+                if is_formula:
+                    # 公式单元格按公式文本比对：同一公式视为等价，不依赖缓存值。
+                    if fx != fy:
+                        print(f"FAIL [{name}] ({r},{c}) 公式不同: {fx!r} != {fy!r}")
+                        failed += 1
+                    continue
+                if isinstance(x, bool) != isinstance(y, bool):
+                    print(f"FAIL [{name}] ({r},{c}) 布尔/数值类型不同: {x!r} != {y!r}")
+                    failed += 1
+                elif isinstance(x, float) and isinstance(y, float):
                     ulp = _ulp_diff(x, y)
                     if not math.isclose(x, y, rel_tol=rel_tol, abs_tol=0.0):
                         print(f"FAIL [{name}] ({r},{c}) 浮点 {x!r} != {y!r} (ulp={ulp})")
@@ -79,9 +102,17 @@ def cmp_zip(py_path: Path, rs_path: Path, unordered: bool) -> int:
         if unordered:
             ea = sorted((i.filename, za.read(i)) for i in ia)
             eb = sorted((i.filename, zb.read(i)) for i in ib)
-            if ea != eb:
-                print(f"FAIL 条目集合/内容不同: ({len(ea)} vs {len(eb)} 条)")
+            if len(ea) != len(eb):
+                print(f"FAIL 条目数不同: {len(ea)} != {len(eb)}")
                 return 1
+            for (na, ca), (nb, cb) in zip(ea, eb):
+                if na != nb:
+                    print(f"FAIL 首个条目名不同: {na} != {nb}")
+                    return 1
+                if ca != cb:
+                    print(f"FAIL 条目内容不同: {na} ({len(ca)}B vs {len(cb)}B) "
+                          f"head={ca[:40]!r} / {cb[:40]!r}")
+                    return 1
             print(f"OK zip 逐条一致（{len(ea)} 个条目，unordered=True）")
             return 0
         if len(ia) != len(ib):

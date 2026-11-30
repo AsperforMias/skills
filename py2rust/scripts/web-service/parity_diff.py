@@ -37,7 +37,11 @@ def sort_array_at(node, parts: list[str]) -> None:
 
 
 def sort_rows_by_id_at(node, parts: list[str]) -> None:
-    """按点分路径找到数组容器，把元素按 `id` 升序排序（就地修改）。"""
+    """按点分路径找到数组容器，把元素按 `id` 升序排序（就地修改）。
+
+    `id` 相同的行再用整行 canonical JSON 兜底，保证两侧顺序一致；
+    否则稳定排序会保留各自的响应顺序，制造假差异。
+    """
     if not parts:
         return
     part, rest = parts[0], parts[1:]
@@ -45,10 +49,13 @@ def sort_rows_by_id_at(node, parts: list[str]) -> None:
         if rest:
             sort_rows_by_id_at(node[part], rest)
         elif isinstance(node[part], list):
-            node[part].sort(
-                key=lambda row: row.get("id") if isinstance(row, dict)
-                and isinstance(row.get("id"), int) else 1 << 62
-            )
+            def key(row):
+                rid = row.get("id") if isinstance(row, dict) else None
+                has_id = isinstance(rid, int) and not isinstance(rid, bool)
+                full = json.dumps(row, ensure_ascii=False, sort_keys=True, default=str)
+                return (0, rid, full) if has_id else (1, 0, full)
+
+            node[part].sort(key=key)
     elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
         sort_rows_by_id_at(node[int(part)], rest)
 
@@ -114,6 +121,15 @@ def canon(v):
     return ("other", repr(v))
 
 
+def _declared_json(headers: dict) -> bool | None:
+    """按响应 Content-Type 判定是否 JSON；缺头时返回 None（兼容旧记录按 JSON 尝试）。"""
+    ct = headers.get("content-type")
+    if not ct:
+        return None
+    base = ct.split(";", 1)[0].strip().lower()
+    return base in {"application/json", "text/json"} or base.endswith("+json")
+
+
 def parse_raw(raw: str):
     head, _, body = raw.replace("\r\n", "\n").partition("\n\n")
     lines = head.splitlines()
@@ -124,11 +140,19 @@ def parse_raw(raw: str):
             key, value = line.split(":", 1)
             if key.strip().lower() not in IGNORED_HEADERS:
                 headers[key.strip().lower()] = value.strip()
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
+    declared = _declared_json(headers)
+    json_error = None
+    if declared is False:
+        # 明确不是 JSON：保留原始文本，避免 `"ok"` 与 `ok` 都被当成同一个字符串。
         payload = body
-    return status, headers, payload
+    else:
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError as exc:
+            payload = body
+            if declared:
+                json_error = str(exc)
+    return status, headers, payload, json_error
 
 
 def diff(a, b, path="") -> list:
@@ -160,7 +184,11 @@ def compare_headers(a_headers: dict, b_headers: dict, ignored: set[str]) -> list
     for name in sorted(MEANINGFUL_HEADERS - ignored):
         left, right = a_headers.get(name), b_headers.get(name)
         if left != right:
-            out.append(f"header {name}: {left!r} != {right!r}")
+            if name == "set-cookie":
+                # 会话凭据不能进报告（diff.md 会随证据提交）。
+                out.append("header set-cookie: 值不一致（不打印 cookie 值）")
+            else:
+                out.append(f"header {name}: {left!r} != {right!r}")
     return out
 
 
@@ -175,42 +203,62 @@ def main() -> int:
         return 1
 
     cases = load_cases()
+    if not cases:
+        print("ERROR: 未找到任何 case 定义（cases/*.json）", file=sys.stderr)
+        return 1
+    py_names = {f.name[: -len(".py.txt")] for f in py_files}
+    rs_names = {f.name[: -len(".rs.txt")] for f in out.glob("*.rs.txt")}
+    defined = set(cases)
     print("# 双跑对照 diff\n")
     print("| case | Python status | Rust status | 差异数 | 判定 |")
     print("|---|---|---|---|---|")
     total_a = 0
     manual = 0
-    for py_file in py_files:
-        name = py_file.name[: -len(".py.txt")]
+    for name in sorted((py_names | rs_names) - defined):
+        print(f"| {name} | - | - | - | 有响应但缺少 case 定义 |")
+        total_a += 1
+    for name in sorted(rs_names - py_names):
+        print(f"| {name} | - | - | - | 缺少 Python 响应 |")
+        total_a += 1
+    for name in sorted(py_names & rs_names):
+        py_file = out / f"{name}.py.txt"
         rs_file = out / f"{name}.rs.txt"
-        if not rs_file.exists():
-            print(f"| {name} | - | - | - | 缺少 Rust 响应 |")
-            total_a += 1
-            continue
         case = cases.get(name, {})
-        a_status, a_headers, a_body = parse_raw(
+        a_status, a_headers, a_body, a_json_err = parse_raw(
             py_file.read_text(encoding="utf-8", errors="replace")
         )
-        b_status, b_headers, b_body = parse_raw(
+        b_status, b_headers, b_body, b_json_err = parse_raw(
             rs_file.read_text(encoding="utf-8", errors="replace")
         )
         apply_case_normalization(a_body, case)
         apply_case_normalization(b_body, case)
 
         expected = case.get("expected_status")
+        if expected is None:
+            print(f"| {name} | {a_status} | {b_status} | 1 | case 缺少 expected_status |")
+            total_a += 1
+            continue
         status_bad = a_status != b_status or (
-            expected is not None and (a_status != expected or b_status != expected)
+            a_status != expected or b_status != expected
         )
         ignored_headers = set(case.get("ignore_headers") or [])
         header_issues = compare_headers(a_headers, b_headers, ignored_headers)
         body_issues = diff(a_body, b_body, "body")
         permutation_only = bool(body_issues) and canon(a_body) == canon(b_body)
-        issues = list(header_issues)
+        json_issues = []
+        if a_json_err:
+            json_issues.append("body: Python 侧声明 JSON 但无法解析")
+        if b_json_err:
+            json_issues.append("body: Rust 侧声明 JSON 但无法解析")
+        if json_issues:
+            permutation_only = False
+        issues = list(header_issues) + json_issues
         if status_bad:
             issues.insert(0, f"status: py={a_status} rs={b_status} 期望={expected}")
         issues.extend(body_issues)
 
-        is_a = status_bad or bool(header_issues) or bool(body_issues and not permutation_only)
+        is_a = (status_bad or bool(header_issues) or bool(json_issues)
+                or bool(body_issues and not permutation_only))
         verdict = "PASS (A=0)" if not issues else ("A 类差异" if is_a else "需人工分类 (A/B/C)")
         if is_a:
             total_a += 1

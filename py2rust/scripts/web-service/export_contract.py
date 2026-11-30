@@ -144,30 +144,49 @@ def enum_members(node: ast.ClassDef) -> list[dict]:
     return members
 
 
-def is_model(name: str, by_name: dict, seen: set[str]) -> bool:
-    entry = by_name.get(name)
-    if not entry or name in seen:
+def qualified(entry: dict) -> str:
+    return f"{entry['rel']}::{entry['name']}"
+
+
+def resolve(name: str, rel: str, by_key: dict) -> dict | None:
+    """先按同模块限定名解析；跨模块 import 只在裸名唯一时接受。"""
+    entry = by_key.get(f"{rel}::{name}")
+    if entry:
+        return entry
+    matches = [e for e in by_key.values() if e["name"] == name]
+    return matches[0] if len(matches) == 1 else None
+
+
+def is_model(entry: dict | None, by_key: dict, seen: set[str]) -> bool:
+    if not entry or qualified(entry) in seen:
         return False
     for base in entry["bases"]:
         if any(h in base for h in BASE_MODEL_HINTS) or base.endswith("BaseModel"):
             return True
-        if is_model(base, by_name, seen | {name}):
+        base_entry = resolve(base, entry["rel"], by_key)
+        if is_model(base_entry, by_key, seen | {qualified(entry)}):
             return True
     return False
 
 
-def ordered_fields(name: str, by_name: dict, seen: set[str]) -> list[dict]:
-    entry = by_name.get(name)
-    if not entry or name in seen:
+def ordered_fields(entry: dict | None, by_key: dict, seen: set[str]) -> list[dict]:
+    if not entry or qualified(entry) in seen:
         return []
     out: list[dict] = []
     for base in entry["bases"]:
-        out.extend(ordered_fields(base, by_name, seen | {name}))
+        out.extend(ordered_fields(
+            resolve(base, entry["rel"], by_key), by_key, seen | {qualified(entry)}
+        ))
     out.extend(entry["fields"])
-    deduped, seen_names = [], set()
+    deduped: list[dict] = []
+    index: dict[str, int] = {}
     for field in out:
-        if field["name"] not in seen_names:
-            seen_names.add(field["name"])
+        name = field["name"]
+        if name in index:
+            # 子类重声明同名字段：保留基类的位置，用子类元数据覆盖。
+            deduped[index[name]] = field
+        else:
+            index[name] = len(deduped)
             deduped.append(field)
     return deduped
 
@@ -179,7 +198,7 @@ def build() -> dict:
     for p in files:
         parse_file(p, entries, errors)
 
-    by_name = {e["name"]: e for e in entries}
+    by_key = {qualified(e): e for e in entries}
     models: dict[str, list[dict]] = {}
     enums: dict[str, list[dict]] = {}
     enum_map: dict[str, list] = {}
@@ -189,8 +208,8 @@ def build() -> dict:
             if e["members"]:
                 enums[key] = e["members"]
                 enum_map.setdefault(e["name"], []).extend(m["value"] for m in e["members"])
-        elif is_model(e["name"], by_name, set()):
-            fields = ordered_fields(e["name"], by_name, set())
+        elif is_model(e, by_key, set()):
+            fields = ordered_fields(e, by_key, set())
             if fields:
                 models[key] = fields
     return {

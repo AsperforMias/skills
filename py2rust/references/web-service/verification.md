@@ -15,7 +15,12 @@ docker run --rm \
   -v target:/root/target \
   -w /project --add-host=host.docker.internal:host-gateway \
   -e CARGO_TARGET_DIR=/root/target -e CARGO_INCREMENTAL=0 \
-  "$IMAGE" sh -c '. /root/.cargo/env; cargo test --target <triple> -p <crate>'
+  "$IMAGE" sh -c '
+    sed "s/localhost/host.docker.internal/g; s/127.0.0.1/host.docker.internal/g" \
+      /tmp/app.env > /tmp/run.env
+    set -a; . /tmp/run.env; set +a
+    . "${CARGO_HOME:-/usr/local/cargo}/env" 2>/dev/null || true
+    cargo test --target <triple> -p <crate>'
 ```
 
 要点：
@@ -43,7 +48,7 @@ docker run --rm \
 
 判据：`parity_diff.py` 只按 `<name>.py.txt` / `<name>.rs.txt` 文件名配对，不关心响应来源。于是：
 
-1. `record` —— 从一次覆盖全部 case 的实时双跑产物，把 Python 响应冻结到基线目录，写 `manifest.json`（case 集合、文件哈希、契约指纹、库指纹；`testclient` 提升时另记装配 router 数）。
+1. `record` —— 从一次覆盖全部 case 的实时双跑产物，把 Python 响应冻结到基线目录，写 `manifest.json`（case 集合、文件哈希、契约指纹、库指纹；`testclient` 提升时另记装配 router 数）。`parity.sh` 会在 run 目录写 `run.json`（契约指纹 + case 名单），`record --from-run` 先核对它：缺 `run.json`、指纹或名单不一致都拒绝导入，避免把旧 query 的响应配上新 case 定义。
 2. `check` —— 校验基线完整性；契约指纹变了就提示重录；库指纹只 WARN（统计值会变）。
 3. `parity.sh --replay` —— 跳过 Python 探活与请求，复制冻结的 `*.py.txt`，只打 Rust 侧生成 `*.rs.txt`，复用同一个 diff 判定。
 4. 实时双跑降级为**批次收尾一次门禁**。
@@ -52,7 +57,7 @@ docker run --rm \
 
 **重录的两条纪律**：
 
-1. **零差异才晋升**。新录的基线必须与旧基线逐 case 一致（Python 侧确实改了契约时才允许出现预期内的差异，并逐条说明）。有意外差异说明录制环境变了（装配的 router 少了、依赖覆盖错了、库被并行会话写过），直接晋升会把错误固化成契约。
+1. **零差异才晋升**。新录的基线必须与旧基线逐 case 一致（状态、有契约意义的响应头、正文都算；`ignore_headers` 显式剔除的除外；Python 侧确实改了契约时才允许出现预期内的差异，并逐条说明）。有意外差异说明录制环境变了（装配的 router 少了、依赖覆盖错了、库被并行会话写过），直接晋升会把错误固化成契约。
 2. **核对装配数**。进程内录制要先确认「装配进来的 router 条数」与上次一致；脚本把该数写进 manifest，下次录制不一致时拒绝 `--promote`。某些模块在特定平台下 import 失败会让装配数悄悄变少，表现是**一批 401 case 被录成 404**（依赖没挂上 → 走了别的分支）。这类错误看起来「基线更新成功」，实际是假基线。
 
 **限制**：进程内录制会真实执行 GET 详情接口并使浏览量 +1，可能污染其它批次 golden。默认基线仍用真实服务产物；易变字段必须登记 `ignore_fields`。

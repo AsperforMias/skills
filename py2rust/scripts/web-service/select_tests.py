@@ -76,12 +76,19 @@ def changed_files(since: str | None) -> list[str]:
 
 def select(files: list[str]) -> tuple[list[str], list[str], bool]:
     """返回 (选中的测试套, 理由, 是否全量)。"""
-    prefix = crate().replace("\\", "/")
+    prefix = crate().replace("\\", "/").strip("/")
+    if prefix == ".":
+        prefix = ""
+
+    def inside_crate(f: str) -> bool:
+        # 按路径组件边界匹配：crates/app 不能吃掉 crates/app-worker。
+        return not prefix or f == prefix or f.startswith(prefix + "/")
+
     dm = domain_map()
     reasons: list[str] = []
     direct: set[str] = set()
     for f in files:
-        if not f.startswith(prefix):
+        if not inside_crate(f):
             # workspace 清单 / 工具链 / 配置 / 兄弟 crate 都可能影响本 crate。
             if (
                 Path(f).name in GLOBAL_FILES

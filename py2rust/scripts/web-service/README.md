@@ -40,7 +40,7 @@
 | [parity.sh](parity.sh) | HTTP 双跑；`--replay` 离线回放 | `bash parity.sh --replay` |
 | [parity_diff.py](parity_diff.py) | 解析 curl `-i` 原始响应，逐字段 diff，A/B/C 判定 | `python parity_diff.py <run-dir>` |
 | [parity_multipart.py](parity_multipart.py) | 为带 body 的 case 生成 multipart 请求体与 content-type | 被 `parity.sh` 调用 |
-| [record_parity_py.py](record_parity_py.py) | 冻结 Python 响应基线 / 校验 / 进程内录制 | `record` / `check` / `testclient` |
+| [record_parity_py.py](record_parity_py.py) | 冻结 Python 响应基线 / 校验 / 进程内录制 / 契约指纹 | `record` / `check` / `testclient` / `fingerprint` |
 | [preflight.py](preflight.py) | 路由接线、CTE 主体 SELECT、case 完整性静态自查 | `python preflight.py --strict` |
 | [schema_lint.py](schema_lint.py) | 列类型快照与 repo 取值类型核对 | `refresh` / `check` / `column <名>` |
 | [export_contract.py](export_contract.py) | Python AST 导出模型字段序 / 枚举 / 异常文案 | `export` / `summary` / `model <类名>` / `diff` |
@@ -55,7 +55,7 @@
 - `parity_diff.py` 的 `ignore_fields` 路径是 **payload 相对路径**（顶层即 `code/message/data`），不带 `body.` 前缀；`*` 通配数组元素。语义无序的数组用 case 的 `unordered_arrays` 声明；行级无序用 `unordered_rows`（按行内 `id` 排序后比较，不删元素）。
 - `preflight.py` 没有 `--root`；用 `FSC_RS_ROOT=/path/to/project python scripts/preflight.py --strict` 指定项目。`--strict` 时有 WARN 返回非零，适合 CI。
 - `schema_lint.py refresh` 只读 `information_schema`；`check` 不连库。SQL 别名 / 表达式列会归为「无法判定」，属正常。
-- `record_parity_py.py testclient` 通过 `FSC_TESTCLIENT_HOOK` 加载项目适配模块；会真实执行 GET 请求，可能触发写副作用。默认基线请用 `record --from-run`，`--promote` 在装配失败、契约差异或装配数变化时保守拒绝。
+- `record_parity_py.py testclient` 通过 `FSC_TESTCLIENT_HOOK` 加载项目适配模块；会真实执行 GET 请求，可能触发写副作用。默认基线请用 `record --from-run`，它要求来源 run 带 `run.json` 指纹且与当前 case 一致；`--promote` 在装配失败、契约差异（状态 / 响应头 / 正文）或装配数变化时保守拒绝。
 - `verify-docker.sh test <套名>` 会自动补 `_test` 后缀，支持多套；无参数时跑全量。
 - `verify-docker.sh fmt-apply` 在容器内写回源码可能因挂载视图滞后覆盖新编辑，**建议在宿主机直接跑 `cargo fmt`**。
 - `verify-docker.sh` 默认不做任何删除；需要额外清理时用 `FSC_PRE_BUILD_HOOK` 显式声明。

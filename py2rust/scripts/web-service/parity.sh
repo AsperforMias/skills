@@ -56,6 +56,10 @@ fi
 echo "  Rust   $RS_BASE/health -> 200"
 
 mkdir -p "$OUT"
+# 契约指纹随 run 落盘：record --from-run 用它确认来源响应与当前 case 定义一致。
+# 指纹只依赖 cases 目录；未设 RS/PY 根时用本脚本的项目根兜底，避免无谓报错。
+FSC_RS_ROOT="${FSC_RS_ROOT:-$ROOT}" FSC_PY_REF="${FSC_PY_REF:-$ROOT}" \
+  "$PY" "$ROOT/scripts/record_parity_py.py" fingerprint > "$OUT/run.json"
 if [ "$REPLAY" = "1" ]; then
   # 只复制 manifest 列出的条目（基线目录可能残留历史文件，不能全量 glob）。
   "$PY" - "$RECORDED" "$OUT" <<'COPY'
@@ -76,12 +80,12 @@ bad_status=0
 for case_file in "$CASES"/*.json "$CASES"/*/*.json; do
   # 域归档后顶层可能无 .json：glob 不展开时为字面量路径，跳过。
   [ -f "$case_file" ] || continue
-  # 用 `|` 分隔，避免 case 里空 query 被 read 的空白分词吞掉导致字段错位（假 404）。
-  IFS='|' read -r name query expected path method body mp <<< "$("$PY" -c '
+  # 用 \x1f（unit separator）分隔：空 query 不会被空白分词吞掉，body 里的 `|` 也不会错位。
+  IFS=$'\x1f' read -r name query expected path method body mp <<< "$("$PY" -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     d = json.load(f)
-print("|".join([d["name"], d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else ""), "1" if d.get("multipart") else ""]))
+sys.stdout.write("\x1f".join([d["name"], d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else ""), "1" if d.get("multipart") else ""]) + "\n")
 ' "$case_file")"
   if [ -z "$expected" ]; then
     echo "ERROR: case $name 缺少 expected_status" >&2

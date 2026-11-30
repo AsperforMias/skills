@@ -9,6 +9,7 @@
 - Add an optional FastAPI / SQLAlchemy → axum / sqlx profile to `py2rust`: 500-boundary pre-fix gate, fixture-isolated golden, static preflight, offline parity, artifact diff and CI/CD toolchain. The profile defers to core evidence and gate rules, and does not expand write, deployment or review permissions.
 - Address review findings in the profile toolchain: status and header checks, boolean-vs-number and array-permutation classification, case-scoped array normalization, header/env passthrough, non-GET opt-in, project hook for `testclient`, schema type mapping, test-selection fallbacks, duplicate ZIP entries, container `CARGO_HOME`, and the MIT notice.
 - Make unregistered float differences fail `verify_artifacts.py` by default, require a non-zero exit from `parity_diff.py` while order-only cases remain unclassified, and stop both clients from sending a case-declared `Content-Type` on multipart requests. `schema_lint.py` now treats only a top-level `SELECT COUNT(*)` as a count.
+- Second review pass: media-type-aware body comparison, no `Set-Cookie` values in reports, case/response coverage checks, lossless case-field transfer in `parity.sh`, `run.json` fingerprint gate for `record --from-run`, header checks before `--promote`, qualified model identity and field overrides in `export_contract.py`, crate-prefix boundary in `select_tests.py`, and XLSX formula/boolean/zip-entry locator handling in `verify_artifacts.py`.
 
 ## v0.1.3 - 2026-11-30
 
