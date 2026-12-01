@@ -18,7 +18,7 @@ license: Apache-2.0
 | 执行或恢复已批准 Issue | [输入与授权](references/inputs.md)、[契约](references/contract.md)、[编码](references/coding.md)、[检查点](references/checkpoints.md) | 获批范围内的实现与逐项证据 |
 | 独立验证一个检查点 | [契约](references/contract.md)、[验证者](references/verification.md)、[检查点](references/checkpoints.md) | 对实际快照的方向判断、验收结果与下一动作 |
 
-完整模板在 [assets/task-issue.md](assets/task-issue.md)。复制模板形成输出时填写已知事实，未确认项明确标记；模板空字段不是既有授权。原文的节号由[参考索引](references/index.md)定位，不需要安装其他技能或访问原作者本机目录。
+完整模板在 [assets/task-issue.md](assets/task-issue.md)。复制模板形成输出时填写已知事实，未确认项明确标记；模板空字段不是既有授权。原文的节号由[参考索引](references/index.md)定位，不需要安装其他技能或访问原作者本机目录。申请开工放行前，按[启用前检查清单](references/readiness.md)逐项核对。
 
 涉及代码执行或证据设计时，读取本包的[证据与隔离方法](references/evidence.md)。原文引用 `review.md` 不表示已选用外部协议；没有正式审查任务时采用本包方法，不增加 PR 评论流程。
 
