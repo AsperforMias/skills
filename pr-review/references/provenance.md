@@ -17,6 +17,6 @@
 
 ## 2026-12-01 追加规则
 
-按维护者指示，本协议增加 `R18`（意图不明时先确认）与 `R19`（一次审查完整交付）。两处缺口的识别来自核对一个外部 reviewer agent 的角色定义文件：来源包 `code-review-expert` 1.0.3，其 `README` 声明 agent prompt 改编自 `agency-agents` 的 `engineering/engineering-code-reviewer.md`（MIT），该文件 SHA-256 为 `199487a23b03b9adf6271e80b40787780759a8e1727090faebb36958b1a3005a`。
+按维护者指示，本协议增加 `R18`（意图不明时先确认）、`R19`（一次审查完整交付），并在 §0.6 补充修改方向的建议式表述。三处缺口的识别来自核对一个外部 reviewer agent 的角色定义文件：来源包 `code-review-expert` 1.0.3，其 `README` 声明 agent prompt 改编自 `agency-agents` 的 `engineering/engineering-code-reviewer.md`（MIT），该文件 SHA-256 为 `199487a23b03b9adf6271e80b40787780759a8e1727090faebb36958b1a3005a`。
 
 该来源仅用于识别本协议的缺项与冲突，未复制其文本、分级标记、表扬要求或总结式评论通道；新增条文是本次重写的中文表述，仍按 Apache-2.0 分发。该来源本身未经本仓库执行验证，不构成本协议的历史验证记录。
