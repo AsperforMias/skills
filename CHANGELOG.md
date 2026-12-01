@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+- Add `pr-review` rules `R18` (confirm intent before rating) and `R19` (one complete review per round): an intent that stays ambiguous after the description, linked issues, tests and call sites goes back to the user instead of becoming a finding built on an assumption, and every finding of a round is published in that round rather than fed out across rounds. Both defer to the existing authorization, comment-channel and re-review rules. §0.6 now also states that a fix direction is written as a suggestion with its reason rather than a command, without changing the severity or replacing the §4 evidence requirement.
+
+- Enrich `pr-review` from a second batch of six local reviewer agents: §5 item 4 grows a per-surface security admission checklist (server-side default-deny authorization, IDOR samples, SSRF, injection and upload paths, security configuration, session/password-reset/anti-automation, password storage), item 1 adds money-precision checks, §5.2 adds Python `eval`/`exec` and `yaml.safe_load` bans plus a TypeScript/frontend entry, §4 states grading follows consequences only and fix cost never lowers a grade, and the §10 report gains a structured pending-confirmation field for unresolved premises with their conditional grades. The six sources declare no license and serve as gap signals only; their static-analysis scripts are not imported — tool choice stays with the target repository per `R05`.
+
 - Extend `pr-review` §5 item 2 with schema and data-migration checks: the destructive-DDL surface (dropped or renamed columns and tables, type narrowing, not-null backfills), whether rollout order permits a two-phase expansion with old and new code, whether the migration can roll back or is explicitly marked irreversible, and long-transaction, lock and timeout risk. The gap was signaled by a local expert package's data-migration reviewer; that source declares no license and was used as a signal only.
 
 ## v0.1.4 - 2026-12-01

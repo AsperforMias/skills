@@ -30,7 +30,7 @@ gh api "repos/{owner}/{repo}/branches/{baseRefName}/protection"
 
 例如已确认仅要求一个 approval，且当前 `REVIEW_REQUIRED / BLOCKED`，应报告"等待审批"，而非"必需检查缺失"。可见 CI 即使非 required，仍可按 `R05` 用作技术验证证据。
 
-只有代码审查完成、无未修复 P0/P1、相关验证充分、完整 Diff 已对账、当前适用规则满足，且最终仓库/PR/目标分支/Base/Head 及适用的 merge result 已按 `R02` 复核时，才能给出“可 Merge”的综合判断。引用旧 Base 对照或旧 merge result 的检查时，必须已证明它们仍适用于当前前提；否则存在验证缺口。该判断不是执行 merge 的授权。
+只有代码审查完成、无未修复 P0/P1、相关验证充分、完整 Diff 已对账、当前适用规则满足，且最终仓库/PR/目标分支/Base/Head 及适用的 merge result 已按 `R02` 复核时，才能给出“可 Merge”的综合判断。引用旧 Base 对照或旧 merge result 的检查时，必须已证明它们仍适用于当前前提；否则存在验证缺口。存在预期等级为 P0/P1、且未确证的待确认项（§10）时，同样不得给出“可 Merge”，综合结论记为无法确认。该判断不是执行 merge 的授权。
 
 启用 merge queue 时，入队前仅判断当前入队条件；最终合入验证使用当前 `merge_group` SHA 和其必需检查，PR Head 或 `potentialMergeCommit` 不能替代。没有入队时不将尚不存在的 merge-group SHA 记为代码缺陷。只有检查缺失/异常或 PR 修改相关 CI 时，才进一步扫描 `merge_group` 触发配置。
 
