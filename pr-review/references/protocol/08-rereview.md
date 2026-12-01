@@ -3,7 +3,7 @@
 
 ## 8. 多轮审查与 Resolve
 
-作者追加 commit 或用户要求复审时，先重新通过 `R02` 的状态门禁，再核对新 Head 的完整文件列表和 Diff 基准，审查增量、旧问题上下文及关联影响；不能因为此前审过就继续审查已转为 Draft、关闭或合并的 PR。force push 后重新取得新 Base/Head 的完整 Diff，不依赖旧提交顺序推断增量。历史证据保持其原 SHA；只有证明相关代码、依赖、配置和测试前提未变时才能引用为适用证据，否则重新验证。所有发布行号与合并状态按当前快照重新确认。
+作者追加 commit 或用户要求复审时，先重新通过 `R02` 的状态门禁，再核对新 Head 的完整文件列表和 Diff 基准，审查增量、旧问题上下文及关联影响；不能因为此前审过就继续审查已转为 Draft、关闭或合并的 PR。上轮 §10 报告中的未确证待确认项在本轮优先复核：取得答复或补充证据后按 §4 定级；预期等级为 P0/P1 且仍未确证的，按 §9 不得给出“可 Merge”。force push 后重新取得新 Base/Head 的完整 Diff，不依赖旧提交顺序推断增量。历史证据保持其原 SHA；只有证明相关代码、依赖、配置和测试前提未变时才能引用为适用证据，否则重新验证。所有发布行号与合并状态按当前快照重新确认。
 
 **same-tree Head 变更**：评论窗口内 `headRefOid` 变化时，即使新旧 commit 的 tree OID 与完整 Diff 相同，也要停止按旧快照收尾。核对 Base、父提交、tree OID 与 Diff，checkout exact 新 Head，重跑受影响的动态探针与门禁，再重新获取 comments/threads。只有 same-tree 已被 Git 对象证明且新 Head 复验结果一致时，才能复用源码推导；不得仅凭 commit message 或 Diff 文件大小判断等价。Head 前移期间创建的行内评论可能在响应或后续查询中被映射到新 Head，此时必须同时核对 `original_commit_id`、当前 `commit_id`、`position` 与 `isOutdated`。
 
