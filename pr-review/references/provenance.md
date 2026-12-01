@@ -14,3 +14,11 @@
 完整导入通用协议、10 个仓库的补充规则和跨项目诊断条目。退役经验中“回复自动改变 resolved 状态”“同根因残留另开线程”和未经授权 Resolve 的冲突处理，以 R11/R12 与 §8 为准。经验索引 ID 在本次首次分配，后续不重排。未执行这些历史 PR 的动态复验，未验证外部链接或当前 GitHub 规则。
 
 继承的 R-PC43、R-PC44、R-PC45 重号保留原身份；索引以标题和唯一后缀锚点消歧，未擅自重排编号。
+
+## 2026-12-01 第二批来源核对
+
+按维护者指示，另核对了六个本地专家包：`metago-code-reviewer` 1.2.1、`code-review-master` 2.0.0、`senior-code-reviewer` 1.2.3、`chaohui-zhong-ai-code-quality` 1.0.0、`superpowers-zh` 1.0.0、`veteran-software-engineer` 1.0.0。六个包的 `plugin.json` 均无 license 字段；除 `superpowers-zh` 的 README 自述改编自 MIT 的 `obra/superpowers` 外，其余未声明来源许可。
+
+本批仅吸收缺口信号并全部重写为原创条文：§5 第 4 项的安全准入核对、第 1 项的金额精度、§5.2 的 Python `eval`/`exec` 与 YAML `safe_load` 禁项及 TypeScript/前端检查项、§4 的"定级只看后果"，以及 §10 的"待确认"字段（把意图或证据未确证的分支结构化记录）。来源中的 P3 第四级与 🔴/🟠/🟡/✅/⚠️/❌ 标记、"宁可误报不可漏报"与"宁降一级"（两个来源互相矛盾）、表扬与肯定项、中文委婉话术、按问题类别固定等级的示例表，均与 §0.4、§0.6、§4、§9 冲突，未采纳。
+
+`senior-code-reviewer` 的 `analyze.py`/`analyze.sh` 未导入：来源无许可，不能随本 Apache-2.0 包再分发；且 `R05` 规定优先使用目标仓库既有工具链，协议不随包携带扫描器，ruff、bandit 等现成工具已覆盖其检测面。`veteran-software-engineer` 的报价、合同、利润、WBS、周报能力与 `superpowers-zh` 的 TDD、头脑风暴方法论不属于 PR review 范围。

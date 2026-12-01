@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Enrich `pr-review` from a second batch of six local reviewer agents: §5 item 4 grows a per-surface security admission checklist (server-side default-deny authorization, IDOR samples, SSRF, injection and upload paths, security configuration, session/password-reset/anti-automation, password storage), item 1 adds money-precision checks, §5.2 adds Python `eval`/`exec` and `yaml.safe_load` bans plus a TypeScript/frontend entry, §4 states grading follows consequences only and fix cost never lowers a grade, and the §10 report gains a structured pending-confirmation field for unresolved premises with their conditional grades. The six sources declare no license and serve as gap signals only; their static-analysis scripts are not imported — tool choice stays with the target repository per `R05`.
+
 ## v0.1.4 - 2026-12-01
 
 - Add an optional FastAPI / SQLAlchemy → axum / sqlx profile to `py2rust`: 500-boundary pre-fix gate, fixture-isolated golden, static preflight, offline parity, artifact diff and CI/CD toolchain. The profile defers to core evidence and gate rules, and does not expand write, deployment or review permissions.
