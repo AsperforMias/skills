@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Add `pr-review` rules `R18` (confirm intent before rating) and `R19` (one complete review per round): an intent that stays ambiguous after the description, linked issues, tests and call sites goes back to the user instead of becoming a finding built on an assumption, and every finding of a round is published in that round rather than fed out across rounds. Both defer to the existing authorization, comment-channel and re-review rules.
+
 ## v0.1.4 - 2026-12-01
 
 - Add an optional FastAPI / SQLAlchemy → axum / sqlx profile to `py2rust`: 500-boundary pre-fix gate, fixture-isolated golden, static preflight, offline parity, artifact diff and CI/CD toolchain. The profile defers to core evidence and gate rules, and does not expand write, deployment or review permissions.
