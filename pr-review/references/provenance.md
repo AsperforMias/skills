@@ -15,6 +15,14 @@
 
 继承的 R-PC43、R-PC44、R-PC45 重号保留原身份；索引以标题和唯一后缀锚点消歧，未擅自重排编号。
 
+## 2026-12-01 第二批来源核对
+
+按维护者指示，另核对了六个本地专家包：`metago-code-reviewer` 1.2.1、`code-review-master` 2.0.0、`senior-code-reviewer` 1.2.3、`chaohui-zhong-ai-code-quality` 1.0.0、`superpowers-zh` 1.0.0、`veteran-software-engineer` 1.0.0。六个包的 `plugin.json` 均无 license 字段；除 `superpowers-zh` 的 README 自述改编自 MIT 的 `obra/superpowers` 外，其余未声明来源许可。
+
+本批仅吸收缺口信号并全部重写为原创条文：§5 第 4 项的安全准入核对、第 1 项的金额精度、§5.2 的 Python `eval`/`exec` 与 YAML `safe_load` 禁项及 TypeScript/前端检查项、§4 的"定级只看后果"，以及 §10 的"待确认"字段（把意图或证据未确证的分支结构化记录）。来源中的 P3 第四级与 🔴/🟠/🟡/✅/⚠️/❌ 标记、"宁可误报不可漏报"与"宁降一级"（两个来源互相矛盾）、表扬与肯定项、中文委婉话术、按问题类别固定等级的示例表，均与 §0.4、§0.6、§4、§9 冲突，未采纳。
+
+`senior-code-reviewer` 的 `analyze.py`/`analyze.sh` 未导入：来源无许可，不能随本 Apache-2.0 包再分发；且 `R05` 规定优先使用目标仓库既有工具链，协议不随包携带扫描器，ruff、bandit 等现成工具已覆盖其检测面。`veteran-software-engineer` 的报价、合同、利润、WBS、周报能力与 `superpowers-zh` 的 TDD、头脑风暴方法论不属于 PR review 范围。
+
 ## 2026-12-01 追加规则
 
 按维护者指示，本协议增加 `R18`（意图不明时先确认）、`R19`（一次审查完整交付），并在 §0.6 补充修改方向的建议式表述。三处缺口的识别来自核对一个外部 reviewer agent 的角色定义文件：来源包 `code-review-expert` 1.0.3，其 `README` 声明 agent prompt 改编自 `agency-agents` 的 `engineering/engineering-code-reviewer.md`（MIT），该文件 SHA-256 为 `199487a23b03b9adf6271e80b40787780759a8e1727090faebb36958b1a3005a`。
