@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Guard the Git whitespace check used by the push workflow."""
 
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,26 @@ def load_workflow():
     """Parse the workflow; the top-level `on` key arrives as the boolean True from YAML 1.1."""
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     return workflow, workflow.get(True, workflow.get("on"))
+
+
+def find_bash():
+    """Locate a usable POSIX bash;  on PATH may be the WSL stub on Windows.
+
+    The System32  is the WSL launcher: without a distribution it prints a
+    UTF-16 help text and exits, which would fail every script-execution test on a
+    runner that has Git for Windows installed. Prefer the Git Bash executable then.
+    """
+    exe = shutil.which("bash")
+    if exe and "system32" not in exe.lower().replace("\\", "/"):
+        return exe
+    for candidate in (
+        Path("C:/Program Files/Git/bin/bash.exe"),
+        Path("C:/Program Files/Git/usr/bin/bash.exe"),
+        Path("C:/Program Files (x86)/Git/bin/bash.exe"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return exe
 
 
 def run_git(root, *args):
@@ -239,8 +260,10 @@ class PushStepDefinitionTests(unittest.TestCase):
         # continuations into `\<CR>`, a syntax error for bash.
         script_file.write_text(script, encoding="utf-8", newline="\n")
         # 相对文件名 + cwd：Windows 绝对路径传给 bash 会吃掉反斜杠。
+        # Windows 上裸  可能解析到 System32 的 WSL 占位程序（无发行版时直接退出），
+        # 所以先显式定位 Git Bash 的 bash。
         return subprocess.run(
-            ["bash", "_workflow_step.sh"],
+            [find_bash(), "_workflow_step.sh"],
             cwd=root,
             capture_output=True,
             text=True,
