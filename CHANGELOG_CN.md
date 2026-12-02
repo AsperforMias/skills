@@ -6,6 +6,18 @@
 
 ## Unreleased
 
+## v0.2.1 - 2026-12-02
+
+- `pr-review` 协议与经验库对齐（#64–#66）：§01 预检与 §02 差异核对统一 `baseRefOid` 快照语义，移除 probe-review 建议并退役规则 `R-PC42`，许可门禁指向 `R17`，补齐 §12 缺失的首行并统一堆叠 PR 的措辞。经验库中 `exp-152` 的 16 个子项拆为带索引的 `exp-160`–`exp-174`，修复转义损坏（反斜杠路径、`replaceAll`）与一处未闭合反引号，机器路径和账户名改为参数化，记录 `exp-141` 对 `R-PC09` 归档路径的失效，`exp-028` 与 `R03`、`exp-039` 对齐，并修正 `exp-035`/`R-PC12` 的标题与索引行。
+
+- `pr-review` 占位符与差异回退（#65）：可用 gh API 代入的 `{owner}/{repo}/{branch}` 占位符统一改为 `<OWNER>/<REPO>` 并写明约定；差异回退（hooks、submodules、credential helper）隔离出来并补鉴权说明。
+
+- `py2rust` Web 服务专档加固（#67–#69）：parity 对比保留重复响应头为列表，支持检出 JSON 键序差异（可按大小写豁免），`ignore_headers` 统一小写，非 JSON 正文按字节比较，多行响应头逐行记录并补负向测试；`select_tests` 改用 `quotepath=off` 与 `-z` 并纳入未跟踪文件，无法归类的 crate 外变更回退全量运行；预检只在 `router()` 函数体内统计接线证据并统一 case 发现；`parity.sh` 对缺失 case 名回退文件名并从 `FSC_RS_ROOT` 派生路径；服务端口绑到 `127.0.0.1`，`FSC_ENV_FILE` 解析为绝对路径，预构建 hook 失败显式上报，`.env` 解析与 postgres URI 处理归并到 `_config.py`，修复 `lint_structure.sh` 分词与 `R9` 标记，并同步 README 环境表。后续修复恢复 `record_parity_py.py` 的 `_config` 导入分行：`parse_env_file` 与 `postgres_uri` 原落在行尾注释之后，运行时未定义。
+
+- 校验、打包与 CI（#63、#70–#71）：`.workbuddy/` 工作记忆取消跟踪并忽略，校验器报告仓库基础设施之外任何被跟踪的隐藏路径；`__pycache__` 豁免孤儿扫描，拒绝符号链接的技能包，锚点用 CommonMark 围栏 token 限定在正文范围，归档先在暂存目录构建再换入，测试执行真实工作流脚本且只取消 PR 运行。复制输出的脚本与模板补 Apache-2.0 与 MIT 双 SPDX 头，两份 README 写明 MIT，清单字段改名为 `adapted_from_input`，替换过期的 issue-harness 引用，`HOLD` 语义与 `task-issue` 契约对齐，v0.1.1 重命名说明标为历史，补 v0.1.0 变更段并泛化单项目假设。Windows 工作流测试显式定位 Git Bash，避开未安装发行版时只输出 UTF-16 帮助文本就退出的 System32 WSL 占位程序。
+
+已从 `main` 发布为 `v0.2.1`；不表示真实任务验收。
+
 ## v0.2.0 - 2026-12-02
 
 - `pr-review` 新增 `R18`（意图不明时先确认）与 `R19`（一次审查完整交付）：PR 描述、关联 Issue、测试和调用方仍无法确定改动意图时先问用户，不把推测写成 Finding；同一轮审查的全部 Finding 在本轮给出，不跨轮次补充。两条均服从既有的授权、评论通道与复审规则。§0.6 同时明确修改方向写成建议并给出依据，不写成命令；语气不改变定级，也不替代 §4 的证据要求。
