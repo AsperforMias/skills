@@ -25,7 +25,7 @@ import re
 import shutil
 import sys
 
-from _config import env_file, load_cases, py_ref, rs_root  # py_ref 只在 testclient 解析, parse_env_file, postgres_uri
+from _config import env_file, load_cases, parse_env_file, postgres_uri, py_ref, rs_root  # py_ref 只在 testclient 解析
 from datetime import datetime, timezone
 from parity_diff import apply_case_normalization, compare_headers, parse_raw
 from pathlib import Path
