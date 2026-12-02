@@ -247,7 +247,7 @@ PR 正文的清单也自洽，但把 gate 的求值链读出来结论是**面板
 判据（`oceanbase/powercontext` #2307，2026-11-01，head `7f2bcf27`，fork = `ztelur/powercontext`）：
 
 ```bash
-gh api "repos/{owner}/{repo}/actions/runs?branch=<head.ref>&per_page=10" \
+gh api "repos/<OWNER>/<REPO>/actions/runs?branch=<head.ref>&per_page=10" \
   --jq '.workflow_runs[] | "\(.name) \(.head_sha[0:8]) \(.status) \(.conclusion)"'
 # Gateway   7f2bcf27 completed action_required
 # Main      7f2bcf27 completed action_required
@@ -325,7 +325,7 @@ gh api "repos/{owner}/{repo}/actions/runs?branch=<head.ref>&per_page=10" \
 
 判据与取证（2026-11-07 实测 oceanbase/powercontext #2432 的 `website/next.config.mjs`）：
 
-1. 先取该 job 的完整日志（`gh api repos/{owner}/{repo}/actions/jobs/<job_id>/logs`），确认**配置被读取**——
+1. 先取该 job 的完整日志（`gh api repos/<OWNER>/<REPO>/actions/jobs/<job_id>/logs`），确认**配置被读取**——
    Next.js 会在构建开头打印生效配置（本次是 `· cpus: 2`），并在使用处打印实际并发（`Collecting page data using 2 workers ...`）。
 2. 再确认**同一段日志里仍然失败**：本次后面紧跟 `Killed` → `[ELIFECYCLE] Command failed with exit code 137` →
    `make: *** [Makefile:293: docs-test] Error 137`。两者同时成立 ⇒ 缓解措施对该 runner 无效，不能按"已修复"合并。
@@ -527,7 +527,7 @@ license-eye 对无法判定注释风格的文本后缀直接判 invalid，不会
 
 ## `commits/<sha>/check-runs` 默认只给 30 条：漏作业会直接导致「该作业不存在」的错误结论（2026-11-15 实测 #2630）
 
-REST `GET /repos/{owner}/{repo}/commits/{sha}/check-runs` 不带 `per_page` 时按 30 条返回，`total_count` 仍是全量
+REST `GET /repos/<OWNER>/<REPO>/commits/{sha}/check-runs` 不带 `per_page` 时按 30 条返回，`total_count` 仍是全量
 （本轮 #2630 head bd057c3f 为 85）。抓下来 grep `e2e|gateway` 得到空集，据此会误判「head 上根本没有 e2e 作业」，
 而实际 `tests (3.12, e2e)` 就在第二、三页且为 success——足以把已修复的发现重复报一遍。
 

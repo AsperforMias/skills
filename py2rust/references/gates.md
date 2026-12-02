@@ -33,7 +33,7 @@ PYTHONPATH="$PWD/src" .venv/bin/python -c 'import sample_package; print(sample_p
 PYTHONPATH="$PWD/src" .venv/bin/python -m pytest <相关测试路径> -q -rs
 ```
 
-以上命令本身不证明 Rust 已启用；必须同时采用 §3 的后端选择与构建身份核验。按当前 `Makefile` 和 CI 补齐 `make check`、受影响的跨组件测试及支持矩阵，不把某条裸 pytest 命令当成全部项目门禁的替代。
+以上命令本身不证明 Rust 已启用；必须同时采用 §3 的后端选择与构建身份核验。按项目现有任务入口（`Makefile` / `justfile` / package scripts 等，以目标仓库为准）和 CI 补齐对应检查、受影响的跨组件测试及支持矩阵，不把某条裸 pytest 命令当成全部项目门禁的替代。
 
 引用 CI 代替本地检查时，核对实际 checkout 并测试的 SHA、命令、workspace member/package、target、feature、平台与目标用例数量。区分 check/workflow 的关联 SHA 与实际测试 SHA，按 run/job、checkout 配置及日志归属证据；不能仅因关联 SHA 不同就判失效，也不能用关联 SHA 代替受测源码身份。尤其是新增 crate、可选原生依赖、workflow 或 wheel 路径变更，必须确认它们实际进入构建和测试选择集。job 名称或总体绿色不足以证明覆盖；`cancelled`、`skipped`、等待审批、零用例以及关键 step 被跳过，都不能作为所需验证通过的证据。Head 测试与合并结果测试分别记录；相同快照和条件下已覆盖风险的可信 CI 无需无目的重复执行。
 

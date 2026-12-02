@@ -6,7 +6,9 @@ on:
   pull_request:
 concurrency:
   group: validate-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# Direct pushes to main run sequentially: cancelling the earlier run would skip the
+  # whitespace scan of its range, and the later run only checks its own range.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
   actions: read

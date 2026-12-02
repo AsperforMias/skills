@@ -22,7 +22,7 @@
 ## 并发审查身份下先拉线程表再决定发布
 
 - `validated_at: 2026-10-16`、`validated_ref: oceanbase/powercontext PR #2004`（我的回复 4292580623 与另一身份的 4292583551 相隔 20 秒）。
-- 现象：同一轮审查可能有多个身份（本机 `AlexStocks` 与另一账号 `hidb4ai`）在并行跑同一批 PR，同一 PR 上会出现相邻分钟内新增的同根因线程。
+- 现象：同一轮审查可能有多个身份（本机主账号与另一账号，下文以 `<主账号>` / `<辅账号>` 表示）在并行跑同一批 PR，同一 PR 上会出现相邻分钟内新增的同根因线程。
 - 处理：发布前与收尾前各拉一次 `reviewThreads(first:50)`，按 `path` + 评论 id 判重；已有同根因线程时只在既有线程内补充证据，或用自己的线程做「范围边界 + 交叉引用」，不再新开同内容评论。同时把并发身份的线程计入 PR 的未解决清单，避免把「已覆盖」误判为「无人提出」。
 
 <a id="exp-043"></a>
@@ -59,7 +59,7 @@
 
 ## 复核第三方 open 线程是否已修：同进程 A/B 跑两版实现，别读 head 源码推断
 
-- `validated_at: 2026-10-20`、`validated_ref: oceanbase/powercontext PR #2089`（head `cd12b639`，对照 `39585c6f`，文件 `src/powercontext/builtin/artifacts/topic_memory/admission.py`）、`applies_to: 判断 hireview001 / hidb4ai / Copilot 等第三方未解决线程在后续 head 上是否已闭合，尤其是新增的启发式校验模块`、`recheck_when: 方法类，长期有效`。
+- `validated_at: 2026-10-20`、`validated_ref: oceanbase/powercontext PR #2089`（head `cd12b639`，对照 `39585c6f`，文件 `src/powercontext/builtin/artifacts/topic_memory/admission.py`）、`applies_to: 判断 hireview001 / <辅账号> / Copilot 等第三方未解决线程在后续 head 上是否已闭合，尤其是新增的启发式校验模块`、`recheck_when: 方法类，长期有效`。
 - 取旧版不用 checkout：共享裸克隆 `git --git-dir=<repo.git> cat-file -p <ref>:<path> > evidence/<name>-<ref>.py`，再用 `importlib.util.spec_from_file_location` 与 head 版本同进程加载，对同一组输入跑对照。输出写成 `pre → X / head → Y` 两列，直接就是回复线程时最有力的证据形态。
 - 本轮实际拦下一次误判：`_coordination_only()` 里 `if text and not _CHINESE_COORDINATION_WORD.sub("", text):` 被我读成"英文文本命中早退"，推断英文模板检测整体失效；实际条件是"剥离后为空才进分支"，英文恰好跳过该分支走词表路径。**只靠读条件表达式判断覆盖范围，在否定/空值双重嵌套时必错**，跑一次最小输入（一条英文模板 + 一条中文模板）即可证伪。
 - 对照必须带反向用例：确认"该拒绝的仍拒绝"。本例同进程同时跑"仅单一引用的分源引用仍拒绝"与"编号占位仍 `invalid_topic_placeholder`"，否则无法排除"把守卫整体放宽"这种伪修复。

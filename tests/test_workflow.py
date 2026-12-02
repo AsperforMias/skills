@@ -205,6 +205,91 @@ class PushStepDefinitionTests(unittest.TestCase):
         self.assertIn("git rev-list HEAD", script)
         self.assertNotIn("git diff-tree -m --check --root -r HEAD", script)
 
+    def create_repo(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        run_git(root, "init")
+        run_git(root, "config", "user.email", "ci@example.invalid")
+        run_git(root, "config", "user.name", "CI")
+        return root
+
+    def commit_file(self, root, name, content, message):
+        (root / name).write_text(content, encoding="utf-8")
+        run_git(root, "add", name)
+        run_git(root, "commit", "-m", message)
+
+    def step_by_name(self, name):
+        workflow, _ = load_workflow()
+        steps = workflow["jobs"]["validate"]["steps"]
+        return next(s for s in steps if s.get("name") == name)
+
+    def run_yaml_script(self, root, name, base_sha):
+        """Execute the workflow step's own `run` script, with expressions substituted.
+
+        Running the YAML text (not a Python re-implementation) means disabling a step
+        with `if:` or replacing its script with a stub fails these tests: what is under
+        test is exactly what CI will execute.
+        """
+        script = self.step_by_name(name)["run"]
+        script = script.replace("${{ github.event.pull_request.base.sha }}", base_sha)
+        script = script.replace("${{ github.event.before }}", base_sha)
+        script_file = Path(root) / "_workflow_step.sh"
+        # newline="\n": the default Windows translation would turn the script's `\`
+        # continuations into `\<CR>`, a syntax error for bash.
+        script_file.write_text(script, encoding="utf-8", newline="\n")
+        # 相对文件名 + cwd：Windows 绝对路径传给 bash 会吃掉反斜杠。
+        return subprocess.run(
+            ["bash", "_workflow_step.sh"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_pull_request_step_executes_the_real_script(self):
+        root = self.create_repo()
+        self.commit_file(root, "base.txt", "base\n", "base")
+        base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+        self.commit_file(root, "pr.txt", "trailing   \n", "pr whitespace")
+        result = self.run_yaml_script(root, "Check pull request diff whitespace", base)
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertIn("pr.txt", result.stdout)
+
+        self.commit_file(root, "pr.txt", "trailing\n", "fix whitespace")
+        result = self.run_yaml_script(root, "Check pull request diff whitespace", base)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_push_step_executes_the_real_script(self):
+        root = self.create_repo()
+        self.commit_file(root, "base.txt", "base\n", "base")
+        base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+        self.commit_file(root, "a.txt", "trailing   \n", "introduces whitespace")
+        self.commit_file(root, "b.txt", "b\n", "later commit")
+        # The tip commit is clean: only the full-range script finds the earlier damage.
+        result = self.run_yaml_script(root, "Check pushed diff whitespace", base)
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertIn("a.txt", result.stdout)
+
+    def test_whitespace_steps_keep_their_event_conditions(self):
+        # Replacing a step's `if:` with `false` (or dropping the condition) silently
+        # disables the check in CI; the conditions are part of the contract.
+        pr = self.step_by_name("Check pull request diff whitespace")
+        push = self.step_by_name("Check pushed diff whitespace")
+        self.assertEqual("github.event_name == 'pull_request'", pr["if"])
+        self.assertEqual("github.event_name == 'push'", push["if"])
+
+
+class ConcurrencyDefinitionTests(unittest.TestCase):
+    def test_cancel_in_progress_only_applies_to_pull_requests(self):
+        # Cancelling an earlier direct push to main would skip the whitespace scan of
+        # its range; only PR re-runs are safe to cancel.
+        workflow, _ = load_workflow()
+        concurrency = workflow.get("concurrency", {})
+        self.assertEqual(
+            "${{ github.event_name == 'pull_request' }}",
+            concurrency.get("cancel-in-progress"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

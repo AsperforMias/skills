@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 # AlexStocks/getty Review 补充规则
 

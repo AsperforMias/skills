@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：契约清单导出 —— 从 Python 源码**纯 AST 静态解析** Pydantic 响应模型字段声明序、
 #       枚举成员、异常文案，产出 output/contract.json，供 Rust 侧字段序 / 枚举映射 /
 #       400-404 文案核对（项目反复踩过「id 末位声明序」「非法枚举文案」的坑）。

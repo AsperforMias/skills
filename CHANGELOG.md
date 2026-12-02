@@ -69,4 +69,12 @@ Released as `v0.1.2` from `main`; this does not imply real-task acceptance.
 - Add offline validation, regression tests and Linux/Windows CI configuration.
 - Complete bilingual community documentation, unofficial Chinese license translation and package notices.
 
+## v0.1.0 - 2026-11-27
+
+- Import the maintainer-provided requirement / task-handoff, Python-to-Rust migration and pull-request review workflows as the first three skills (`task-issue-harness`, `py2rust`, `pr-review`) with bilingual project documentation (#1).
+- Add assertion audits, verification loops and record-once replay to `py2rust` (#2).
+- Align the implementation replay step with the baseline capture rule (#3).
+
+Released as the `v0.1.0` tag from `main`; this does not imply real-task acceptance.
+
 Released as `v0.1.1` from `main`; this does not imply real-task acceptance.

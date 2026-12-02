@@ -5,17 +5,17 @@
     {
       "material": "requirement and task-handoff workflows",
       "working_tree_sha256": "e8f4291a4bfd0a7a4c7add7c0f35821a9a42cf9ea30eb57a49b231b23e3b9fd1",
-      "modified_from_input": false
+      "adapted_from_input": false
     },
     {
       "material": "Python-to-Rust migration workflows",
       "working_tree_sha256": "e12f83b4eefd52fd9d4ae97041eca781eabd0eb951384b84df7aed50f7728d73",
-      "modified_from_input": true
+      "adapted_from_input": true
     },
     {
       "material": "pull-request review workflows",
       "working_tree_sha256": "84be0c11190aef04da5996d32f7769d9717e30efec4ef06be982aa3d86e57d54",
-      "modified_from_input": false
+      "adapted_from_input": false
     }
   ],
   "additional_imports": [
@@ -23,7 +23,7 @@
       "imported_at": "2026-11-30",
       "material": "py2rs-migration-expert 1.5.0 web-service profile",
       "working_tree_sha256": "b2bd0a711f791bfd35187f847b98ef1b52620cf855182cffc825a58abbf666f4",
-      "modified_from_input": true
+      "adapted_from_input": true
     }
   ]
 }

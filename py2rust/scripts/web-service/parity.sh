@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：HTTP 双跑对照（Python / Rust），Web 服务专档的工具链；流程见
 #       references/web-service/verification.md 与 contracts.md。
 # 两种模式：
@@ -13,7 +14,10 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PY=${FSC_PYTHON:-python3}
-CASES="${FSC_CASES_DIR:-$ROOT/${FSC_CRATE:-crates/app}/tests/parity/cases}"
+# 路径统一从一处导出：项目根优先取 FSC_RS_ROOT（与 record_parity_py / preflight 等
+# Python 工具一致），脚本父目录只作未设时的兜底。混用两套基准会让请求跑完、到 diff 才报错。
+RS_ROOT="${FSC_RS_ROOT:-$ROOT}"
+CASES="${FSC_CASES_DIR:-$RS_ROOT/${FSC_CRATE:-crates/app}/tests/parity/cases}"
 OUT="$ROOT/output/parity/$(date +%Y%m%d-%H%M%S)"
 PY_BASE=${FSC_PY_BASE:-"http://127.0.0.1:8000"}
 RS_BASE=${FSC_RS_BASE:-"http://127.0.0.1:18080"}
@@ -21,7 +25,7 @@ RS_BASE=${FSC_RS_BASE:-"http://127.0.0.1:18080"}
 REPLAY=0
 SIDES="py rs"
 if [ "${1:-}" = "--replay" ]; then REPLAY=1; SIDES="rs"; fi
-RECORDED=${FSC_RECORDED_DIR:-"$ROOT/output/parity/recordings"}
+RECORDED=${FSC_RECORDED_DIR:-"$RS_ROOT/output/parity/recordings"}
 STAMP=$(date +%Y%m%d-%H%M%S)
 if [ "$REPLAY" = "1" ]; then
   OUT="$ROOT/output/parity/replay-$STAMP"
@@ -31,6 +35,12 @@ fi
 
 if ! command -v "$PY" >/dev/null 2>&1; then
   echo "ERROR: 未找到 Python 解释器: $PY（可用 FSC_PYTHON 覆盖）" >&2
+  exit 1
+fi
+
+# case 目录不存在就早失败：不要发完请求才在 diff 阶段报错。
+if [ ! -d "$CASES" ]; then
+  echo "ERROR: case 目录不存在: $CASES（检查 FSC_RS_ROOT / FSC_CASES_DIR / FSC_CRATE）" >&2
   exit 1
 fi
 
@@ -83,10 +93,11 @@ for case_file in "$CASES"/*.json "$CASES"/*/*.json; do
   [ -f "$case_file" ] || continue
   # 用 \x1f（unit separator）分隔：空 query 不会被空白分词吞掉，body 里的 `|` 也不会错位。
   IFS=$'\x1f' read -r name query expected path method body mp <<< "$("$PY" -c '
-import json, sys
+import json, os, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     d = json.load(f)
-sys.stdout.write("\x1f".join([d["name"], d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else ""), "1" if d.get("multipart") else ""]) + "\n")
+name = d.get("name") or os.path.splitext(os.path.basename(sys.argv[1]))[0]
+sys.stdout.write("\x1f".join([name, d.get("query") or "", "" if d.get("expected_status") is None else str(d["expected_status"]), d.get("path") or "/", d.get("method") or "GET", json.dumps(d.get("body") if d.get("body") is not None else ""), "1" if d.get("multipart") else ""]) + "\n")
 ' "$case_file")"
   if [ -z "$expected" ]; then
     echo "ERROR: case $name 缺少 expected_status" >&2

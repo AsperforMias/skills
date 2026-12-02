@@ -109,15 +109,15 @@
 
 - `validated_at: 2026-10-12`、`validated_ref: oceanbase/powercontext PR #1935`（head `f466ce7f`，评论 id 4243604152/4243604287）。
 - 现象：用 `python -c "..."`（外层双引号）内嵌三引号字符串构造含反引号的评论正文时，bash 把正文里的 `` `...` `` 当命令替换执行——API 调用成功落库，但所有反引号片段被替换为空串，正文静默截损（stderr 里有 `command not found` 噪声是唯一线索）。`gh api -X POST .../pulls/{n}/comments` 的响应对此无法察觉，必须发布后回读 body 核验。
-- 处理：正文一律先用 Write 工具落成 JSON 文件再 `--input` 提交；发现截损后用 `PATCH repos/{owner}/{repo}/pulls/comments/{id}`（注意本机 `pulls/{n}/comments/{id}` 单评论路径返回 404，全局 `pulls/comments/{id}` 路径可用）原地修正，禁止重复创建。定级不受影响时无需删除重发。
+- 处理：正文一律先用 Write 工具落成 JSON 文件再 `--input` 提交；发现截损后用 `PATCH repos/<OWNER>/<REPO>/pulls/comments/{id}`（注意本机 `pulls/{n}/comments/{id}` 单评论路径返回 404，全局 `pulls/comments/{id}` 路径可用）原地修正，禁止重复创建。定级不受影响时无需删除重发。
 
 <a id="exp-028"></a>
 
 ## 共享裸克隆的 master ref 会陈旧，「master 现在」类结论必须先强刷
 
-- `validated_at: 2026-10-15`、`validated_ref: oceanbase/powercontext PR #2000`（错误评论 4273482110 + 线程内更正 4273532879）、`applies_to: 复用共享 `--filter=blob:none` 裸克隆的所有审查`、`recheck_when: 复用超过当日的共享镜像时`。
+- `validated_at: 2026-10-15`、`validated_ref: oceanbase/powercontext PR #2000`（错误评论 4273482110 + 线程内更正 4273532879）、`applies_to: 复用共享 `--filter=blob:none` 裸克隆的所有审查`、`recheck_when: 复用超过当日的共享镜像时`。**与 `review.md` `R03` 的关系**：R03 要求每个 PR 使用独立镜像，共享克隆只可作只读 blob 缓存复用，不得替代该 PR 的取证镜像；本条描述的陈旧风险是共享复用固有的，跨 PR 复用前先强刷。
 - 现象：共享裸克隆 `source/repo.git` 的 `origin/master` 停留在数日前（当时 6b719516），而「master 现在如何」的比较全部基于它。后果有两类：① 反向结论——把陈旧 master 当作「已前进」，对 #2000 发布了「契约 SHA 已过时需再生成」的错误评论（实际当前 master 恰好就是 PR 的值，且修复已被 #1988 先合入）；② 误报缺失——#1990 事实核验把当前 master 上存在的文件报成缺失。
-- 判据与处理：任何「相对 master 现状」的比较前，先 `git fetch origin master:refs/heads/master --force` 并将本地 tip 与 GitHub 实时 `baseRefOid` 对账（`baseRefOid` 即当前目标分支 tip，可用 `gh pr view --json baseRefOid` 取得）；不一致必须重刷后重新取证。已发布的错误结论按 review.md §8 处理：先实证再反转，在原线程补充更正，不删除原评论。
+- 判据与处理：任何「相对 master 现状」的比较前，先 `git fetch origin master:refs/heads/master --force` 并将本地 tip 与分支实时 tip 对账——**不要用 `baseRefOid` 当实时 tip**（exp-039：它是 PR 字段快照，可能落后；用 `git ls-remote origin refs/heads/master` 或 `gh api repos/<OWNER>/<REPO>/git/ref/heads/master` 取得）；不一致必须重刷后重新取证。已发布的错误结论按 review.md §8 处理：先实证再反转，在原线程补充更正，不删除原评论。
 
 <a id="exp-029"></a>
 
@@ -167,9 +167,9 @@
 
 <a id="exp-035"></a>
 
-## 已 resolved 线程的「残留形式」应新开评论并交叉引用，不复活原线程
+## exp-035（已退役）：resolved 线程残留形式按 R12 与 §8 处理
 
-旧条目的“追加回复会自动恢复 unresolved”及“同根因残留另开线程”处理已退役。按 R12 核对完整线程、同根因优先复用；回复不等于改变 resolved 状态。Resolve/Unresolve 依 §8 的明确授权执行。原始现象仅作历史调查来源，不据此创建重复线程。
+本条目的旧结论（"残留形式应新开评论并交叉引用，不复活原线程"）已退役，标题保留锚点供旧引用追溯。现行判据：按 R12 核对完整线程、同根因优先复用；回复不等于改变 resolved 状态。Resolve/Unresolve 依 §8 的明确授权执行。原始现象仅作历史调查来源，不据此创建重复线程。
 
 <a id="exp-037"></a>
 
@@ -186,7 +186,7 @@
 
 - `validated_at: 2026-10-18`、`validated_ref: oceanbase/powercontext #2043(baseRefOid 06794f66)、#2031(8567df45)，同刻 master tip caf2a35a`、`applies_to: 所有以 baseRefOid 作为"当前 master"的比较`、`recheck_when: 依赖 baseRefOid 做祖先关系或版本对照`。
 - 现象：同一时刻四个 PR 返回三种 baseRefOid，其中两个等于各自 merge-base 的历史值、两个等于当时 tip。把它当"目标分支现在"会得到错误的祖先/缺失判断（与"共享裸克隆 master 陈旧"同类后果）。
-- 处理：需要当前 tip 时用 `git ls-remote origin refs/heads/master` 或 `gh api repos/{owner}/{repo}/git/ref/heads/master`；baseRefOid 只用于记录 PR 快照里的字段值，不用于"现在"类结论。
+- 处理：需要当前 tip 时用 `git ls-remote origin refs/heads/master` 或 `gh api repos/<OWNER>/<REPO>/git/ref/heads/master`；baseRefOid 只用于记录 PR 快照里的字段值，不用于"现在"类结论。
 
 <a id="exp-041"></a>
 
@@ -871,7 +871,7 @@ import 抄；生成器里 `del`/`next(iter(...))` 打到不存在的键会把 `S
   （doctor 报 `plugin_memory_protocol: unverified`，`SystemExit(1)`）。
 
 **判据与处理**
-1. 取 `repos/{repo}/commits/master/check-runs?per_page=100`（必要时 page=2）拿 master 的 job 结论，而不是只看 PR 的 rollup。
+1. 取 `repos/<REPO>/commits/master/check-runs?per_page=100`（必要时 page=2）拿 master 的 job 结论，而不是只看 PR 的 rollup。
 2. 对每个红色 job 再取 `actions/jobs/{id}/logs`，用 `grep -nE "not ok|FAIL |make: \*\*\*|FAILED "` 定位**具体 step 与用例**。
 3. 只有「同 step + 同用例」同时命中才算基线；仅 job 同名时写「该门禁在当前 master 与各 head 上均不稳定，本次不归因于 PR」，
    并把它记成验证缺口，不要写成「基线问题、不影响本 PR」。
@@ -1039,7 +1039,7 @@ head 误判 6、候选 0，且 PR 自带 7 个测试不改仍全绿）。同时�
    | _SERVER_WIDE_WITHOUT_CONTENT`，所以漏删的 id 会表现为「集合不等」而不是「缺某个操作」；
 4. **已提交的 bundle**：`lib/index.js` / `dist/*.js` 是打包产物，`grep -n 'artifact-plugins'` 有命中即
    说明 bundle 与自己的 `src/` 不同步。这类失败报在 `*-package` job 的 diff 输出里，形如
-   `-		path: "/v1/admin/..."`，容易被误读成「生成器坏了」。
+   `-  path: "/v1/admin/..."`，容易被误读成「生成器坏了」。
 
 **结论**：判「契约已同步」不能只看 OpenAPI 与 `contractSha256`。手写分类清单（第 3 步）和提交的
 bundle（第 4 步）是两条独立失配面，且分别对应不同的 CI job，缺一步就会把红 CI 说成绿。
@@ -1138,7 +1138,7 @@ bundle（第 4 步）是两条独立失配面，且分别对应不同的 CI job�
 
 ## 本机 `git fetch` 可能整体不可用而 `gh api` 正常（2026-11-14 实测）
 
-**现象**：`~/.gitconfig` 的 `http.proxy/https.proxy = http://127.0.0.1:7891` 指向已停止的本地代理，
+**现象**：`~/.gitconfig` 的 `http.proxy/https.proxy = http://127.0.0.1:<本地代理端口>` 指向已停止的本地代理，
 `git fetch` 报 `Failed to connect to github.com:443 over proxy`；`git -c http.proxy= -c https.proxy= fetch`
 仍 `curl 28` 超时。同一时刻 `gh api`（Go 实现、不读 git config）完全正常。
 

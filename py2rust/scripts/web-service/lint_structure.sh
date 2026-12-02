@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：静态检查代码一致性规则里的结构条款（mod.rs 只做声明 / 单文件行数上限 /
 #       文件头三行注释 / 解析 helper 与错误构造是否收敛），不编译、不改文件。
 # 何时执行：改动源码后、提交前；CI 加 --strict 使 WARN 也非零退出。
@@ -61,15 +62,18 @@ fi
 hdr "R9 文件头 职责 / 不做 / 对应 Python"
 r9_total=0
 r9_bad=""
-for f in $(find "$SRC" -name '*.rs' | sort); do
+# -print0 / read -d ''：带空格的路径不会在 for 里被拆词。
+while IFS= read -r -d '' f; do
     r9_total=$((r9_total + 1))
-    if ! head -6 "$f" | grep -q "职责"; then
-        r9_bad="$r9_bad\n  $f  ← 缺「职责」"
-    fi
-done
+    for marker in 职责 不做 "对应 Python"; do
+        if ! head -6 "$f" | grep -q "$marker"; then
+            r9_bad="$r9_bad\n  $f  ← 缺「$marker」"
+        fi
+    done
+done < <(find "$SRC" -name '*.rs' -print0 | sort -z)
 if [ -n "$r9_bad" ]; then
     red "FAIL: 文件头注释缺失"
-    printf "$r9_bad\n"
+    printf '%b\n' "$r9_bad"
     fail=1
 else
     green "OK: $r9_total 个文件全部有三行注释"

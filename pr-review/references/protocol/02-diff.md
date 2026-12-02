@@ -44,17 +44,33 @@
 必须保存完整证据。先记录 `R02` 快照，再获取文件列表和 Diff：
 
 ```bash
-gh api "repos/{owner}/{repo}/pulls/[PR_NO]/files?per_page=100" --paginate --slurp > [mirror]/evidence/files.pages.json
-gh pr diff [PR_NO] -R {owner}/{repo} > [mirror]/evidence/pr.diff
+gh api "repos/<OWNER>/<REPO>/pulls/[PR_NO]/files?per_page=100" --paginate --slurp > [mirror]/evidence/files.pages.json
+gh pr diff [PR_NO] -R <OWNER>/<REPO> > [mirror]/evidence/pr.diff
 ```
 
 GitHub REST `List pull requests files` 即使分页也最多返回 3000 个文件。获取后必须展平分页结果，将 `R02` 的 `changedFiles` 与唯一 `filename` 数量对账，并再次读取 `R02` 快照。快照变化按 `R02` 复核；影响 Diff 基准或内容时重新取证。`changedFiles > 3000`、数量不一致、API/Diff 失败或疑似截断，且远端重取仍无法建立完整证据时，必须在**独立的临时 bare repository** 中获取对象并核验快照 OID；不得为了 Diff fallback 改写 `source/` 主证据副本的固定 refs。
 
-先核对 Base 仓库身份与 repository id，再建立临时取证仓库。GitHub 通常可从 Base 仓库的只读 PR ref 获取当前 PR Head：
+先核对 Base 仓库身份与 repository id，再建立临时取证仓库。GitHub 通常可从 Base 仓库的只读 PR ref 获取当前 PR Head。**按 `R04` 先隔离再 fetch**：以下每条 git 命令都沿用同一组隔离环境变量（不继承宿主 system/global 配置、hooks 指向空目录、关闭 submodule 递归与 credential helper）：
 
 ```bash
+mkdir -p [mirror]/evidence/empty-hooks
+cat > [mirror]/evidence/diff.git.config <<'EOF'
+[core]
+    hooksPath = [mirror]/evidence/empty-hooks
+[fetch]
+    recurseSubmodules = false
+[submodule]
+    recurse = false
+[credential]
+    helper =
+EOF
+
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=[mirror]/evidence/diff.git.config
+export GIT_CONFIG_SYSTEM=/dev/null
+
 git init --bare [mirror]/evidence/diff.git
-git -C [mirror]/evidence/diff.git remote add base https://github.com/{owner}/{repo}.git
+git -C [mirror]/evidence/diff.git remote add base https://github.com/<OWNER>/<REPO>.git
 git -C [mirror]/evidence/diff.git fetch --no-tags base \
   "+refs/pull/[PR_NO]/head:refs/review/pr/[PR_NO]/head" \
   "+refs/heads/[baseRefName]:refs/review/pr/[PR_NO]/base"
@@ -67,13 +83,15 @@ git -C [mirror]/evidence/diff.git diff --name-status --find-renames [mergeBase].
 git -C [mirror]/evidence/diff.git diff --binary --full-index --find-renames [mergeBase]...[headRefOid] > [mirror]/evidence/pr.local.diff
 ```
 
-`rev-parse` 得到的 PR Head ref 与 Base branch ref 必须分别等于本轮快照的 `headRefOid` 和 `baseRefOid`。任一不等，说明 fetch 期间快照已变化：停止使用本次对象，按 `R02` 重新读取完整快照并重新取证；**禁止把新 Base tip 与旧 Head 快照拼在一起**。若快照 OID 对象不可取得、对象图不完整或 `merge-base` 失败，不得改用近似 SHA、当前分支 tip 或归档文件伪造三点 Diff；记录阻塞。验证仓库未处于 shallow 状态，且 `merge-base` 有唯一可核验结果。所有 fetch 和 refs 均留在该临时仓库。
+**认证**：公开仓库匿名 fetch 即可。私有仓库按 `R04` 不得启用 credential helper，认证用一次性 token 通过进程环境注入——例如为单条 fetch 临时注入 `GIT_CONFIG_COUNT` 对 `http://<OWNER>/<REPO>` 的 `extraheader`（`Authorization: Basic <base64("x-access-token:<token>")>`），或用 `GIT_ASKPASS` 指向仅本次使用的临时脚本；作用域仅限该条 fetch 命令。token 与临时脚本用后即删，不写入镜像、配置文件、证据文件或 shell 历史；携带 token 的命令不原样记入证据，记录时遮蔽 token。
+
+`rev-parse` 得到的 PR Head ref 必须等于本轮快照的 `headRefOid`。Base branch ref 与 `baseRefOid` 的对账按快照语义执行：`baseRefOid` 是 PR 字段值，可能落后于分支当前 tip（见 exp-039），所以 Base 侧的对账判据不是"取到的 ref 等于 `baseRefOid`"，而是 **`baseRefOid` 对象可取得，且是所取 Base tip 的祖先**（`git merge-base --is-ancestor [baseRefOid] <fetched-base-tip>`）。满足时快照只是陈旧而非失效，三点 Diff 仍以固定的 `baseRefOid` 与 `headRefOid` 计算；同时用 `git ls-remote` 记录分支当前 tip，标注 Base 对照使用的是哪个 OID。`baseRefOid` 不可取得或不是所取 tip 的祖先（分支被强推或快照失效）时，停止使用本次对象，按 `R02` 重新读取完整快照并重新取证；**禁止把新 Base tip 与旧 Head 快照拼在一起**。若快照 OID 对象不可取得、对象图不完整或 `merge-base` 失败，不得改用近似 SHA、当前分支 tip 或归档文件伪造三点 Diff；记录阻塞。验证仓库未处于 shallow 状态，且 `merge-base` 有唯一可核验结果。所有 fetch 和 refs 均留在该临时仓库。
 
 三点 `A...B` 使用 merge-base 作为基准，与 `gh pr diff` 一致；**不得改用 `baseRefOid..headRefOid` 两点式**，否则会把 base 分支上的无关提交算进本 PR。
 
 **堆叠 PR 的审查基准是本层增量而非累计**：优先检查 PR REST 资源中的 `stack` 对象，或 GraphQL `PullRequest.stack` / `stackEntry`；GitHub 当前将该能力作为公开预览，未提供或当前环境不支持时，不得假定存在。兼容回退时，完整分页读取 OPEN PR，只有在父 PR 的 `head.ref` 与当前 PR 的 `base.ref` 精确匹配、且仓库身份及 Head OID 能对齐时才认定父子关系；仅凭分支名相同不足以认定堆叠。存在多个候选或无法核对父层 OID 时，标记堆叠关系无法确认，不得把累计 Diff 当成本层增量。
 
-确认父层后，记录父 PR 的 Head OID，并与当前 PR 的 Base 快照或 stack 元数据核对。以该固定 OID 与当前 `headRefOid` 确定本层增量。GitHub 原生堆叠 PR 的 Files changed 页面展示本层 Diff。已确认远端文件列表和 Diff 都按本层取值时，按本层对账即可。实际取得累计 Diff 时，另按上述固定 OID 计算本层增量，并报告两套文件数及差异原因。规模阈值和实际审读范围以本层增量为准，行内评论锚点须在 GitHub 当前可评论的 Diff 上按 `R11` 核验。`headRefOid` 未变而 Diff 变大时，先核前序 PR 或目标分支是否前进。被依赖 PR 的阻断问题仍按 §9 纳入合并判断。
+确认父层后，记录父 PR 的 Head OID，并与当前 PR 的 Base 快照或 stack 元数据核对。以该固定 OID 与当前 `headRefOid` 确定本层增量。Files changed 页面的展示范围取决于堆叠形态：**GitHub 原生堆叠 PR**（有 stack 元数据）展示本层 Diff；**描述声明的链式 PR**（各层 Base 仍指向共享主干，靠 PR 描述声明顺序，见 apache-dubbo-admin 项目文件）展示相对共享基线的累计 Diff。两种形态都不直接信任页面数字：已确认远端文件列表和 Diff 按本层取值时按本层对账；实际取得累计 Diff 时，另按上述固定 OID 计算本层增量，并报告两套文件数及差异原因。堆叠关系的判定统一按本节方法执行（stack 元数据优先、父层 OID 对齐），描述关键词与 compare 的 `behind == 0` 只作复核线索，不单独构成认定。规模阈值和实际审读范围以本层增量为准，行内评论锚点须在 GitHub 当前可评论的 Diff 上按 `R11` 核验。`headRefOid` 未变而 Diff 变大时，先核前序 PR 或目标分支是否前进。被依赖 PR 的阻断问题仍按 §9 纳入合并判断。
 
 GitHub 对大 Diff 会直接拒绝返回（`gh pr diff` 报 HTTP 406）。该阈值会随服务端策略变化，**不以记忆中的数字作为判据**：只要 `gh pr diff` 返回 406，就直接进入上面的本地 fallback，并把实际观察到的规模（文件数 / 行数）与错误原文记入 `evidence/`。
 

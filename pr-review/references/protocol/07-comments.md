@@ -7,7 +7,7 @@
 
 按 §0.3 的默认授权发布有证据的 Findings，发布动作无需再次征询；仅在用户要求仅本地报告或不要发评论时停止发布。GitHub 写入仅限两类：在 `Files changed` 的具体问题代码行创建行内评论；在已有同根因的行内线程补充实质性证据。仅本地报告模式下不发布评论。没有问题时不发占位、表扬或"无问题"评论，完成 review 也不产生额外的 GitHub 总结发布步骤。
 
-**禁止的发布通道**：不得使用 `gh pr comment`、`POST /repos/{owner}/{repo}/issues/{pull_number}/comments`、`gh pr review --comment`，或通过 `/pulls/{pull_number}/reviews`、网页、MCP/其他工具发布总评、完成通知、验证清单或无问题总结。不通过 Approve 或 Request Changes 改变正式审查状态。即使全部 Findings 已发布行内评论，也不得再向 PR Conversation 或 review body 重复汇总；§10 只输出到当前用户聊天。
+**禁止的发布通道**：不得使用 `gh pr comment`、`POST /repos/<OWNER>/<REPO>/issues/[PR_NO]/comments`、`gh pr review --comment`，或通过 `/pulls/[PR_NO]/reviews`、网页、MCP/其他工具发布总评、完成通知、验证清单或无问题总结。不通过 Approve 或 Request Changes 改变正式审查状态。即使全部 Findings 已发布行内评论，也不得再向 PR Conversation 或 review body 重复汇总；§10 只输出到当前用户聊天。
 
 **`LGTM` 一类表态本身不禁止**：在已有行内线程内回复具体问题时可使用，但必须同时给出问题位置与依据；不得单独发送无锚点表态，不得以它替代 Finding 的证据，也不得用它把未完成审查表述为通过。
 
@@ -20,7 +20,7 @@
 最小请求示例：
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{pull_number}/comments --input comment.json
+gh api repos/<OWNER>/<REPO>/pulls/[PR_NO]/comments --input comment.json
 ```
 
 ```json
@@ -66,15 +66,15 @@ query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
       }
     }
   }
-}' -F owner='{owner}' -F repo='{repo}' -F number=[PR_NO]
+}' -F owner=<OWNER> -F repo=<REPO> -F number=[PR_NO]
 ```
 
-外层 `reviewThreads` 翻页直到 `hasNextPage=false`；对 `comments.pageInfo.hasNextPage=true` 的每个 thread，使用该 thread 的 `id` 和 `comments` 的 `endCursor` 单独续页。使用 `fullDatabaseId` 作为 REST comment 数字 ID，不使用已废弃的 GraphQL `databaseId`；处理时须保留 64 位整数精度。查询失败、权限不足或分页未完成时，线程去重状态属于未确认，不得假定不存在同根因线程。
+外层 `reviewThreads` 翻页直到 `hasNextPage=false`；对 `comments.pageInfo.hasNextPage=true` 的每个 thread，使用该 thread 的 `id` 和 `comments` 的 `endCursor` 单独续页。改用 `gh api graphql --paginate` 自动翻页时，游标变量必须命名为 `$endCursor`，否则自动翻页不生效；本查询因需按 thread 分头续页，保持手动翻页并把每次 `after` 的取值记入证据。使用 `fullDatabaseId` 作为 REST comment 数字 ID，不使用已废弃的 GraphQL `databaseId`；处理时须保留 64 位整数精度。查询失败、权限不足或分页未完成时，线程去重状态属于未确认，不得假定不存在同根因线程。
 
 已有机器人或人工评论覆盖同根因时，**复用原线程**，不重复创建评论；只有新增实质性证据、修复状态或必要的定级修正时才补充回复。回复必须使用原线程的顶层 review comment ID：
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{pull_number}/comments \
+gh api repos/<OWNER>/<REPO>/pulls/[PR_NO]/comments \
   -f body='补充的实质性证据' \
   -F in_reply_to=[TOP_LEVEL_REVIEW_COMMENT_ID]
 ```

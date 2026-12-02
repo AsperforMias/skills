@@ -4,6 +4,7 @@
 
 import argparse
 import re
+import subprocess
 from collections import Counter
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import NamedTuple
@@ -57,22 +58,31 @@ def markdown_links(text):
                 yield child.attrGet("src")
 
 
+FENCE_CLOSE = re.compile(r"[ \t]*(?:>{1,3} ?|[-*+] |\d+[.)] )?([`~])\1{2,}[ \t]*")
+
+
 def prose_lines(text):
-    """Exclude fenced examples so their illustrative paths are not treated as inputs."""
-    fence = None
-    for line in text.splitlines():
-        marker = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
-        if marker:
-            token, suffix = marker.groups()
-            if fence is None:
-                fence = token
-            elif token[0] == fence[0] and len(token) >= len(fence) and not suffix.strip():
-                fence = None
+    """Exclude fenced examples so their illustrative paths are not treated as inputs.
+
+    Fence ranges come from the markdown-it tokens instead of a line-start regex: under
+    CommonMark, a fence indented four spaces is an indented code block, and a fence
+    inside a blockquote or a list item carries a prefix the old regex never matched
+    (so it both missed exclusion and mis-read closers). A fence the document never
+    closes is still an error, judged from whether the token range ends on a closer.
+    """
+    lines = text.splitlines()
+    excluded = set()
+    for token in MARKDOWN.parse(text):
+        if token.type != "fence" or not token.map:
             continue
-        if fence is None:
+        start, end = token.map
+        excluded.update(range(start, min(end, len(lines))))
+        tail = lines[end - 1] if 0 <= end - 1 < len(lines) else ""
+        if not FENCE_CLOSE.fullmatch(tail):
+            raise ValueError("unclosed Markdown fence")
+    for i, line in enumerate(lines):
+        if i not in excluded:
             yield line
-    if fence:
-        raise ValueError("unclosed Markdown fence")
 
 
 def disk_entry(directory, name):
@@ -188,6 +198,53 @@ def hidden_segment(relative, keep=frozenset()):
     hidden.
     """
     return any(part.startswith(".") and part not in keep for part in Path(relative).parts)
+
+
+def tooling_artifact(relative):
+    """True for interpreter-written caches that appear and disappear between runs.
+
+    `preflight.py` imports `_config`, which writes `__pycache__/*.pyc` next to the
+    sources; the unreferenced scan walks the filesystem, so without this exemption a
+    validator run right after any skill script reports its own cache as an orphan.
+    """
+    parts = PurePosixPath(relative).parts
+    return "__pycache__" in parts or any(part.endswith(".pyc") for part in parts)
+
+
+def tracked_hidden_files(root):
+    """Tracked paths that contain a hidden segment; empty when git or the repo is absent.
+
+    Every other check deliberately skips hidden paths, so a hidden directory that got
+    tracked (`git add .workbuddy` before any ignore rule existed) ships silently: the
+    unreferenced scan, the archive builder and packaging all exclude it, and the local
+    checks keep passing while the next release tag publishes it. This is the one place
+    the scan looks at the index instead of the filesystem. Best effort by design: a
+    validator run outside a git clone (for example on an extracted archive) has no index
+    to inspect and reports nothing.
+    """
+    try:
+        listing = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=root,
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = listing.stdout.decode("utf-8", "replace").split("\0")
+    problems = []
+    for name in names:
+        if not name or not hidden_segment(name):
+            continue
+        parts = PurePosixPath(name).parts
+        if parts[0] == ".github":
+            continue
+        # Top-level git infrastructure dotfiles are expected to be tracked; a hidden
+        # directory such as `.workbuddy/` or any hidden path inside a package is not.
+        if len(parts) == 1 and parts[0].startswith(".git"):
+            continue
+        problems.append(name)
+    return sorted(problems)
 
 
 def skill_entrypoints(root):
@@ -464,7 +521,8 @@ def validate(root):
         return [f"{root}: not a directory"]
     errors = []
     entries = skill_entrypoints(root)
-    for directory in root.iterdir():
+    errors.extend(f"{name}: hidden path is tracked by git" for name in tracked_hidden_files(root))
+    for directory in sorted(root.iterdir()):
         if directory.is_dir() and not directory.name.startswith("."):
             mismatch = entrypoint_case_mismatch(directory)
             if mismatch:
@@ -600,9 +658,20 @@ def validate(root):
             continue
         package = entry.parent
         exempt = mis_cased_distribution_files(package)
+        if package.is_symlink():
+            # A symlinked package directory is invisible on some platforms and would be
+            # resolved (or broken) during archive building, so it cannot be a package.
+            errors.append(f"{package.name}: skill package directory is a symlink")
         for path in sorted(package.rglob("*")):
             relative = path.relative_to(package).as_posix()
+            if path.is_symlink() and not hidden_segment(relative):
+                # Packaging rejects symlinks; reporting here makes validate() fail on the
+                # same tree instead of letting the failure surface only at package time.
+                errors.append(f"{package.name}: distribution contains symlink: {relative}")
+                continue
             if not path.is_file() or hidden_segment(relative):
+                continue
+            if tooling_artifact(relative):
                 continue
             if relative in UNREFERENCED_ALLOWED or relative in exempt or path in reached:
                 continue
@@ -610,6 +679,12 @@ def validate(root):
     anchor_cache = {}
     for document in documents:
         relative = document.relative_to(root).as_posix()
+        text, _, _ = scanned.get(document, (None, (), None))
+        if text is not None and "\t" in text:
+            # A literal TAB in Markdown prose is almost always escape corruption (`\t`
+            # interpreted as a control character while the source was generated or
+            # imported), so it is rejected instead of silently shipped.
+            errors.append(f"{relative}: literal TAB character in Markdown body")
         package = next(
             (entry.parent for entry in entries if document.is_relative_to(entry.parent)), None
         )
@@ -622,7 +697,7 @@ def validate(root):
         except ValueError as exc:
             errors.append(f"{relative}: {exc}")
             continue
-        anchors = re.findall(r'<a\s+id="([^"]+)"', "\n".join(lines))
+        anchors = re.findall(r'<a\s+id=["\']([^"\']+)["\']', "\n".join(lines))
         for anchor, count in Counter(anchors).items():
             if count > 1:
                 errors.append(f"{relative}: duplicate anchor: {anchor}")
@@ -674,6 +749,18 @@ def validate(root):
                             f"{relative}: {link.target.relative_to(root).as_posix()}: "
                             f"{anchor_error}"
                         )
+                    elif is_markdown(link.target):
+                        # Anchors count only in prose: an `id="..."` inside a fenced
+                        # example or inline code is documentation, not a real anchor.
+                        try:
+                            prose = "\n".join(prose_lines(body))
+                        except ValueError as exc:
+                            errors.append(
+                                f"{relative}: {link.target.relative_to(root).as_posix()}: {exc}"
+                            )
+                            continue
+                        if not re.search(rf'<a\s+id=["\']{re.escape(fragment)}["\']', prose):
+                            errors.append(f"{relative}: missing explicit anchor: {destination}")
                     elif f'id="{fragment}"' not in body:
                         errors.append(f"{relative}: missing explicit anchor: {destination}")
     return errors

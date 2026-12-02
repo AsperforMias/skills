@@ -44,7 +44,7 @@ fi
 cp -R "./$skill_name" "$skill_root/$skill_name"
 ```
 
-**从 `task-issue-harness` 升级：** 本次发布重命名了技能目录。安装 `task-issue` 前先从技能根目录删除旧的 `task-issue-harness`；否则两个包会同时被主机发现，旧副本继续生效，`$task-issue-harness` 调用也不会迁移。现有调用需改为 `$task-issue`。
+**历史说明（v0.1.1）：** 该版本把技能目录从 `task-issue-harness` 重命名为 `task-issue`。v0.1.1 之后的安装不受影响；更旧的布局需先从技能根目录删除旧的 `task-issue-harness` 再安装 `task-issue`，否则两个包会同时被主机发现，旧副本继续生效，`$task-issue-harness` 调用也不会迁移。现有调用需改为 `$task-issue`。
 
 目标已存在时示例会停止，避免覆盖旧安装。宿主使用其他路径时采用其实际配置；按宿主要求刷新或重开会话，先确认技能已列出。每个包自带 `LICENSE`、`NOTICE`，不依赖相邻技能、原工作目录或必需 MCP 服务。安装由用户选择执行，不自动改全局 agent 配置。
 
@@ -91,4 +91,4 @@ Windows 不激活环境时，后续 Python 命令改用 `.venv\Scripts\python.ex
 
 请阅读[贡献指南](CONTRIBUTING_CN.md)、[行为准则](CODE_OF_CONDUCT_CN.md)、[安全政策](SECURITY_CN.md)、[支持渠道](SUPPORT_CN.md)、[变更记录](CHANGELOG_CN.md)，各文档均有英文入口。
 
-采用 [Apache-2.0 英文原文](LICENSE)。[中文许可证](LICENSE_CN.md) 是便于阅读的非官方译文，不替代英文原文。分发时保留 [NOTICE](NOTICE) 与[来源归属](docs/provenance.md)。名称与商标归各自权利人所有。
+采用 [Apache-2.0 英文原文](LICENSE)。[中文许可证](LICENSE_CN.md) 是便于阅读的非官方译文，不替代英文原文。分发时保留 [NOTICE](NOTICE) 与[来源归属](docs/provenance.md)。名称与商标归各自权利人所有。 `py2rust` 的 Web 服务专档额外含 `Apache-2.0 AND MIT` 代码（见 [NOTICE](NOTICE) 与 `py2rust/licenses/`），其复制脚本与模板自带 `SPDX-License-Identifier: Apache-2.0 AND MIT` 头。

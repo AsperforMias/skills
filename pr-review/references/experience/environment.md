@@ -334,7 +334,7 @@ loopback/子进程/UDS 的集成用例（宿主机可能不可跑）。不要因
 ## 复用工作区 `.venv` 跑镜像代码时，`PYTHONPATH` 必须是绝对 Windows 路径
 
 **现象**（2026-11-12，oceanbase/powercontext #2583 head `5325db8c`，Windows + Git Bash）：用工作区
-`D:/test/github/powercontext/.venv/Scripts/python.exe` 跑镜像里的用例，命令写成
+`{WORKSPACE}/.venv/Scripts/python.exe`（工作区 venv）跑镜像里的用例，命令写成
 `PYTHONPATH=$PWD/src` 时 5 个用例失败，且失败形态完全不像环境问题：
 `TypeError: ...create() got an unexpected keyword argument 'idempotency_key'`（11 个用例）与
 `test_api_contract::test_server_publishes_the_canonical_openapi_schema`、
@@ -390,7 +390,7 @@ loopback/子进程/UDS 的集成用例（宿主机可能不可跑）。不要因
    `{REPO}/src` 的旧 editable）。把路径**全内联写死**（`cd /mnt/d/... && PYTHONPATH=/mnt/d/.../src:/mnt/d/...`）
    即恢复，不要为了复用字符串引变量。
 2. **Git Bash 会把含 `;` 的 `PYTHONPATH` 当路径列表做 MSYS 转换**：`PYTHONPATH="$PWD/src;$PWD"` 变成
-   `D:\d	est\...`（多一层 `\d`），于是 import 落到别的 editable 目标而 `powercontext.builtin.authz` 等
+   `D:\\d\\test\\...`（多一层 `\d`），于是 import 落到别的 editable 目标而 `powercontext.builtin.authz` 等
    子模块 `ModuleNotFoundError`——症状像「镜像树缺文件」。写 Windows 风格绝对路径并加 `MSYS_NO_PATHCONV=1`。
 3. **`uv sync --locked` 在裁剪过的副本上连错三关**：缺 `[tool.uv.sources]` 指向的
    `integrations/{langchain,langgraph,opendal}`（`Distribution not found`）、缺 `README.md`/`LICENSE`
@@ -431,8 +431,7 @@ Windows 上给 Python subprocess 相关新用例判红/判绿前，先分清「�
 现象：从 PR 镜像跑 `PYTHONPATH=<mirror>/src pytest <镜像用例>`，收集期报
 `ModuleNotFoundError: No module named 'powercontext.builtin.persistence.migrations.profile_transitions'`，
 而该文件明明在镜像里。`python -c "import powercontext; print(powercontext.__file__)"` 打出的是
-`D:	est\github
-eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init__.py`
+`{REVIEW_ROOT}/oceanbase-powercontext-pr-2635/probes/git-tree-.../src/powercontext/__init__.py`
 —— 共享工作区 venv 的 `Lib/site-packages/_editable_impl_powercontext.pth` 里写的是**某一轮 probe 树的绝对路径**，
 `.pth` 在 site 初始化时被处理，落点排在 `PYTHONPATH` 之前（或被插入到索引 0）。
 
@@ -441,7 +440,7 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 - 判据：先 `import powercontext; print(powercontext.__file__)`，别先怀疑镜像不完整；`grep` 该 `.pth` 的内容，
   比对是否指向别的 `review/...-pr-<N>/probes/` 目录。
 - 两个独立的坑会同时出现：**`PYTHONPATH` 必须写盘符绝对路径**（`$PWD/src` 这类 POSIX 形式会被 Windows CPython
-  静默丢弃，MSYS 还可能把 `/d/test/...` 变成 `D:\d	est\...`）。写错了 `sys.path` 里根本没有镜像项，
+  静默丢弃，MSYS 还可能把 `/d/test/...` 变成 `D:\\d\\test\\...`）。写错了 `sys.path` 里根本没有镜像项，
   editable 路径自然胜出。
 - 兜底：在 `probes/prelude/sitecustomize.py` 里过滤掉 `review/*-pr-*/` 的陈旧条目，并把 `probes/prelude` 放在
   `PYTHONPATH` 最前（`sitecustomize` 在 `.pth` 处理之后导入）。注意路径写错时它也不会被导入——先验证 `import` 结果。
@@ -479,7 +478,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `recheck_when: 本机 PATH 里的 bash 改为 Git Bash，或测试改用 subprocess 之外的方式传参`。
 
 
-### `git ls-files` 类门禁在 partial clone 上的取证做法：`git archive` + `git init && git add -A`（2026-11-18 实测 oceanbase/powercontext #2704 / #2703）
+<a id="exp-160"></a>
+
+## `git ls-files` 类门禁在 partial clone 上的取证做法：`git archive` + `git init && git add -A`（2026-11-18 实测 oceanbase/powercontext #2704 / #2703）
 
 - 现象：共享裸克隆是 `--filter=blob:none`。`git clone --shared <bare>` 之后再 checkout 会成片
   `error: unable to read sha1 file of ...` / `invalid object ...`（promisor 元数据没有跟着 blob 一起过来），
@@ -498,25 +499,17 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: 需要 `git ls-files` 或工作树完整性的门禁脚本，在 partial clone 镜像里执行时`、
 `recheck_when: 裸克隆改为完整克隆、或门禁脚本改用非 Git 的文件枚举`。
 
-### `pulls/{n}/comments/{id}/replies` 只接受 `body`（2026-11-18 实测 oceanbase/powercontext #2562）
+<a id="exp-161"></a>
 
-- `POST .../pulls/{n}/comments/{id}/replies --input payload.json` 若 payload 里带 `commit_id` 或 `path`，
-  返回 422 `"commit_id", "path" are not permitted keys`。与 `in_reply_to` 同类，发送前统一剥成只剩 `body`。
-- 新建行内评论（`/pulls/{n}/comments`）才需要 `commit_id + path + line + side`；两种 payload 不能复用同一份文件。
-
-`validated_at: 2026-11-18`、`validated_ref: oceanbase/powercontext #2562 head bdc2b6b9`、
-`applies_to: 通过 REST 发布行内评论或线程回复的全部场景`、
-`recheck_when: GitHub REST 文档对 replies 端点字段的描述变化`。
-
-### WSL 内 cargo 无法下载 crates 时的证据替代（2026-11-19 实测 oceanbase/powercontext #2435）
+## WSL 内 cargo 无法下载 crates 时的证据替代（2026-11-19 实测 oceanbase/powercontext #2435）
 
 - 现象：`cargo test` 反复 `spurious network error … Could not connect to server (127.0.0.1 port 7890)`，但
   `env | grep -i proxy` 只有 `GOPROXY`、`~/.cargo/{config,config.toml}` 均不存在；同一 shell 里
   `curl -m 8 https://static.crates.io/...` 直连返回 200，`--offline` 报 `failed to download`。
   ⇒ 代理来自非环境变量通道，不要在 shell 里继续找变量、也不要把它记成仓库网络问题。
 - 处置：不在宿主硬跑 Rust 门禁，改用可信 CI 的 job 日志作行为证据：
-  `gh api repos/{owner}/{repo}/commits/<head>/check-runs` 取 job id →
-  `gh api repos/{owner}/{repo}/actions/jobs/<job_id>/logs` → grep 目标用例名与 `test result:` 行，
+  `gh api repos/<OWNER>/<REPO>/commits/<head>/check-runs` 取 job id →
+  `gh api repos/<OWNER>/<REPO>/actions/jobs/<job_id>/logs` → grep 目标用例名与 `test result:` 行，
   记录 job 名、conclusion、exact head。日志里的 `test prefix_store::tests::<name> ... ok` 即该用例在 CI 上真实执行过。
 - 附：Rust 门禁若在 Windows 直接跑，先确认 crate 不含 unix-only 依赖（如 `tokio::net::UnixStream`），否则失败属平台不兼容，
   不能算 PR 缺陷。
@@ -525,7 +518,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: 需要在 WSL 或本机执行 Rust 门禁的审查`、
 `recheck_when: WSL 的 cargo 代理配置变化、或 workspace 改用可离线构建的 vendor 目录`。
 
-### 带 code 的完整性异常被并进 SQL 降级分支（2026-11-19 实测 #2674）
+<a id="exp-162"></a>
+
+## 带 code 的完整性异常被并进 SQL 降级分支（2026-11-19 实测 #2674）
 
 - 现象：`enumerate_aliased_related` 为 `alias-chain` / `stale-recall` 五种不一致各起了 code，调用方却写成
   `except Exception: _require_alias_snapshot(...); aliases = ()`，`_require_alias_snapshot` 只对「连接失效 / savepoint 不存在」重抛。
@@ -538,7 +533,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: 审查带 fail-open 降级路径的检索/索引代码`、
 `recheck_when: 该降级 helper 的类型集合或日志约定变化`。
 
-### 同一处无关改动出现在多个 open PR：按同名文件的 hunk 逐字比对（2026-11-19 实测 #2710 / #2713）
+<a id="exp-163"></a>
+
+## 同一处无关改动出现在多个 open PR：按同名文件的 hunk 逐字比对（2026-11-19 实测 #2710 / #2713）
 
 - 现象：两个不同作者、不同主题的 PR 都在 `src/powercontext/server/dashboard/content.py:281-286` 重排了同一段，
   一个把判断放在 `try` 前（#2713），一个放进 `try` 内（#2710），语义都与原实现等价。
@@ -550,7 +547,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: 改动面里出现与标题无关的模块文件时`、
 `recheck_when: 两个 PR 的该 hunk 被移出或合并完成`。
 
-### 同一修复被两个 open PR 重复实现：比 blob 而不是比 hunk（2026-11-20 实测 #2658 / #2710）
+<a id="exp-164"></a>
+
+## 同一修复被两个 open PR 重复实现：比 blob 而不是比 hunk（2026-11-20 实测 #2658 / #2710）
 
 - 现象：两条不同提交信息（#2658 `307cfe28 fix(statistics): retry SQLite usage setup within batch budget`、
   #2710 `1dcd3e46 fix(stats): retry SQLite usage writes after setup expiry`）改的是同一处
@@ -566,7 +565,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: 改动面里出现与 PR 标题无关的持久层/统计文件时`、
 `recheck_when: 任一 PR 被合入或 rebase`。
 
-### `[tool.ty.src] exclude` 新增目录不等于类型门禁被绕过（2026-11-20 实测 #2658）
+<a id="exp-165"></a>
+
+## `[tool.ty.src] exclude` 新增目录不等于类型门禁被绕过（2026-11-20 实测 #2658）
 
 - 现象：新插件 PR 在 `pyproject.toml` 的 `[tool.ty.src] exclude` 里加了 `plugins/knowledge-base`，
   注释称"CI 会显式检查该目录"，表面上是把一个 2000+ 行的新包踢出强制类型检查。
@@ -579,7 +580,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: PR 新增子包并在 lint/type 配置里加 exclude 时`、
 `recheck_when: CI 的类型检查步骤或 ty 版本变化`。
 
-### 模块级 fixture "被删除" 多数是上移到 conftest（2026-11-20 实测 #2658）
+<a id="exp-166"></a>
+
+## 模块级 fixture "被删除" 多数是上移到 conftest（2026-11-20 实测 #2658）
 
 - 现象：Diff 里两个 e2e 文件各删掉十几行 `import shutil` / `_ROOT` / `def gateway_binary()`，看起来会让
   仍以该名作参数的用例名报 `NameError` 或静默 skip。
@@ -591,7 +594,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: Diff 中出现 fixture / helper 删除行且同 PR 改了 conftest 时`、
 `recheck_when: conftest 的 fixture 作用域或命名变化`。
 
-### 格式化门禁只认「字节等值」：`json.loads` 通过不代表 hook 通过（2026-11-20 实测 #2728）
+<a id="exp-167"></a>
+
+## 格式化门禁只认「字节等值」：`json.loads` 通过不代表 hook 通过（2026-11-20 实测 #2728）
 
 - 现象：手工往 2000 行已格式化的大 JSON 数组里追加一个对象，`{` 落在第 0 列（其余项两空格缩进）。文件语法合法、
   业务测试全过，但 `pretty-format-json --autofix` 会改写该行并让 hook 以 1 退出，进而让整条 `make check` 链红、
@@ -608,7 +613,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: PR 手工追加/重排 JSON、YAML 或生成物清单时`、
 `recheck_when: .pre-commit-config.yaml 的 hook 集合或 exclude 列表变化`。
 
-### 结构化日志的字段白名单会静默吞掉 `extra=`，`caplog` 断言是假绿（2026-11-20 实测 #2675）
+<a id="exp-168"></a>
+
+## 结构化日志的字段白名单会静默吞掉 `extra=`，`caplog` 断言是假绿（2026-11-20 实测 #2675）
 
 - 现象：新失败路径写 `log_safely(..., extra={"event": ..., "outcome": ..., "unit": ..., "error_type": ...})`，
   作者还补了断言 `failures[0].error_type == "RuntimeError"`，看起来诊断完整。
@@ -623,7 +630,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `recheck_when: 日志白名单、formatter 或 observability 文档的字段表变化`。
 
 
-### 「CI 红」先分两级：preflight 级红与 tests 级红（2026-11-21 实测 oceanbase/powercontext #2546 / #2541 / #2630 / #2726）
+<a id="exp-169"></a>
+
+## 「CI 红」先分两级：preflight 级红与 tests 级红（2026-11-21 实测 oceanbase/powercontext #2546 / #2541 / #2630 / #2726）
 
 同一个红色 check 名可能来自完全不同的层，归因前先确定是哪一级，再谈是否本 PR 引起：
 
@@ -639,7 +648,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `grep -n "FAILED\|##\[error\]\|don't have\|Schema release"` 定位层，再读上下文。
 
 
-### GitHub 全站不可达但国内站点正常：先查本地 fake-IP 代理的选择器指向，再谈网络故障（2026-11-22 实测）
+<a id="exp-170"></a>
+
+## GitHub 全站不可达但国内站点正常：先查本地 fake-IP 代理的选择器指向，再谈网络故障（2026-11-22 实测）
 
 - 现象：`gh api` 与 `urllib` 对 `api.github.com` / `raw.githubusercontent.com` / `github.com` 一律
   `SSL: UNEXPECTED_EOF_WHILE_READING`，`gh auth status` 同时报 `The token in keyring is invalid`；但
@@ -647,11 +658,11 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 - 关键判据：DNS 解析结果是 **198.18.0.x**（Clash / Mihomo 的 fake-IP 段）⇒ 流量被 TUN 接管，既不是 DNS 污染，
   也不是 token 失效（EOF 是连接被关，401 才是鉴权）。TCP 握手成功、TLS 握手立刻 EOF = 本地代理接受连接、上游节点不可用。
 - **不要直接下结论"网络挂了"**：Mihomo 自己的探测可能完全正常。它的控制器常常只监听命名管道（本机 `config.yaml`
-  写 `external-controller: 127.0.0.1:9097`，实际只有 `\\.\pipe\verge-mihomo-production-<hash>` 可用；`-sidecar-`
+  写 `external-controller: 127.0.0.1:<控制器端口>`，实际只有 `\\.\pipe\verge-mihomo-production-<hash>` 可用；`-sidecar-`
   那条已失效），先用 `[System.IO.Directory]::GetFiles('\\.\pipe\')` 列名字再连。Python 直接
   `open(pipe, 'r+b', buffering=0)` 写 `GET /configs HTTP/1.1` 即可，**响应是 chunked**，需要自己去分块再 parse。
 - 三步定位：①`GET /configs` 看 `mode` 与 `tun`；②`GET /proxies` 看各分组 `now`（Selector 组不会自动故障转移）；
-  ③`GET /rules` grep 目标域名拿到它归属的分组（本机 GitHub 命中 `DomainKeyword github → 赔钱机场`），再对成员
+  ③`GET /rules` grep 目标域名拿到它归属的分组（本机 GitHub 命中 `DomainKeyword github → <代理订阅分组名>`），再对成员
   逐个 `GET /proxies/<name>/delay?url=https://api.github.com&timeout=4000` 测真实延迟。
 - 本例结论：该 Selector 的 `now` 是一个已超时的美国节点，换成实测 202 ms 的节点后 `gh api` 立即恢复。**修复动作
   属于改动用户机器配置**：先记录原值、只改选择器成员、在报告里写明改了什么，不要动 profile 文件或工作模式。
@@ -663,7 +674,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `applies_to: 本机执行 review 时 GitHub 不可达而国内站点正常`、
 `recheck_when: 代理客户端、TUN 配置、控制器管道名或订阅节点变化`。
 
-### PR diff 里的 hunk 可能早已在 master：判「本 PR 新增 / 与谁冲突」前先比 blob（2026-11-22 实测 oceanbase/powercontext #2727 / #2721）
+<a id="exp-171"></a>
+
+## PR diff 里的 hunk 可能早已在 master：判「本 PR 新增 / 与谁冲突」前先比 blob（2026-11-22 实测 oceanbase/powercontext #2727 / #2721）
 
 - 现象：`pulls/2727/files` 里 `server/dashboard/content.py` 有一段 12 行改动，看起来既是"与主题无关的重排"，又与在飞的
   #2721（重写同一函数）冲突；`git merge-tree refs/pr/2721 refs/pr/2727` 确实报该文件与 `profile.html` 冲突。
@@ -681,7 +694,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `recheck_when: GitHub Files changed 基准改为 merge-base 之外的口径，或仓库改用 merge queue 强制 rebase`。
 
 
-### 「lineage 由累积改为链式」不必然加深证据遍历：先跑一次遍历再判破坏（2026-11-22 实测 oceanbase/powercontext #2752）
+<a id="exp-172"></a>
+
+## 「lineage 由累积改为链式」不必然加深证据遍历：先跑一次遍历再判破坏（2026-11-22 实测 oceanbase/powercontext #2752）
 
 - 背景：#2752 让 Topic Memory 的手动替换只链接上一条精确 Revision（原来把 `current.lineage.artifacts` 整体复制前进），
   直觉结论是"链式会让证据解析多 N 层，超过 `EvidenceLimits.max_depth = 8` 就报错"，看起来是 P1。
@@ -698,7 +713,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `recheck_when: EvidenceLimits 的默认值变化、或 `_artifact_children` 改为不递归`。
 
 
-### 「可选环境变量」无守卫展开时命令会静默成功（不是报错）：`node "" npm ci` 实测 exit 0（2026-11-22 实测 oceanbase/powercontext #2777）
+<a id="exp-173"></a>
+
+## 「可选环境变量」无守卫展开时命令会静默成功（不是报错）：`node "" npm ci` 实测 exit 0（2026-11-22 实测 oceanbase/powercontext #2777）
 
 - 现象：workflow 用 `node "$PC_CI_NODE_INSTALLER" npm ci …` 调一个"由 composite action 条件导出"的变量。变量为空时，
   bash 展开成 `node "" npm ci --prefix …`（第一个参数是空串）。
@@ -715,7 +732,9 @@ eview\oceanbase-powercontext-pr-2635\probes\git-tree-...\src\powercontext\__init
 `recheck_when: Node 对空 script 参数的处理改变，或该仓库改为无条件导出安装器`。
 
 
-### `pulls/<N>/files` 端点持续 TLS 超时时用裸克隆对账，不必等端点恢复（2026-11-22 实测 oceanbase/powercontext #2728）
+<a id="exp-174"></a>
+
+## `pulls/<N>/files` 端点持续 TLS 超时时用裸克隆对账，不必等端点恢复（2026-11-22 实测 oceanbase/powercontext #2728）
 
 - 现象：`gh api repos/<o>/<r>/pulls/<N>/files?per_page=100 --paginate` 连续多次 `net/http: TLS handshake timeout`
   （同一时刻 `pulls/<N>` 单对象请求也会偶发），而本地裸克隆的 `git fetch refs/pull/<N>/head` 正常。

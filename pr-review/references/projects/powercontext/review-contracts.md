@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
 # PowerContext：审查、契约与公共行为
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 <a id="r-pc01"></a>
 
@@ -59,9 +60,9 @@
 
 <a id="r-pc12"></a>
 
-## R-PC12. `CHANGES_REQUESTED` 是独立阻塞项，且本仓无人可旁路（2026-10-09 实证）
+## R-PC12. `CHANGES_REQUESTED` 是独立阻塞项；旁路主体随 ruleset 配置变化，须现查（2026-10-17 复核）
 
-回答"某 PR 现在能 merge 吗"时，**必须把批准数与变更请求分开判**，且不能用"补一个 approval"推断变更请求会自动消失。
+标题中的"本仓无人可旁路"是 2026-10-09 的旧结论，已不成立：2026-10-12 起 ruleset 允许组织管理员旁路（见下文复核）。回答"某 PR 现在能 merge 吗"时，**必须把批准数与变更请求分开判**，且不能用"补一个 approval"推断变更请求会自动消失。
 
 - **语义**（GitHub 文档《Approving a pull request with required reviews》原文）：`Request changes` 本身**不阻塞合并**，除非 ruleset / 经典分支保护配置了 `require a pull request`；一旦配置，且提出者具备 `admin`/`owner`/`write` 权限，则该 PR **"cannot be merged until the same collaborator submits another review approving"**。⇒ 解除条件是**同一人再次提交批准评审**；别人补 approval 无效，他本人只回 `COMMENTED` 也无效。本仓 ruleset `9930477` 含 `pull_request` 规则，满足前置条件。
 - **旁路主体的现状（2026-10-17 复核，已变更）**：ruleset `9930477` 的 `bypass_actors` **不再是空数组**，现为 `[{actor_type: "OrganizationAdmin", bypass_mode: "always", actor_id: null}]`，`updated_at: 2026-10-12T06:39:58+08:00` ⇒ **组织管理员可旁路**。2026-10-09 的旧结论"本仓无人可旁路"（当时 `bypass_actors: []`，`AlexStocks` 权限 admin、批准 1/1 仍 `blocked`）只对该日期前的配置成立，**不得再作为当前判据**。同时 `required_approving_review_count` 已由 1 上调为 **2**。
@@ -222,7 +223,11 @@
 
 <a id="r-pc42"></a>
 
-## R-PC42. 用户显式要求时才提交 `APPROVE`，且必须自带范围与 AI 参与声明（2026-10-23 实测）
+## R-PC42（已退役）：提交 `APPROVE` 的做法与协议底线冲突
+
+本条目已退役。旧结论（"用户显式要求时才提交 `APPROVE`，且必须自带范围与 AI 参与声明"）允许在用户要求时提交 `APPROVED`，与 `review.md` §0.4 列为不可覆盖底线的"**不通过 Approve / Request Changes 改变正式审查状态**（§0.3、`R11`）"直接冲突；仓库补充规则不得覆盖该底线。Approve / Request Changes 一律由用户本人执行（§0.3），审查者只给出三态结论与证据。下文保留原实测记录，仅作历史参考，不再作为可执行规则；其中提交后核对 `latestReviews` / `reviewDecision` / `mergeable_state` 的读侧方法仍适用于用户本人执行审批时的核对。
+
+<details><summary>原条目（2026-10-23 实测，已退役）</summary>
 
 `review.md` §0.3 / R11 默认禁止用 Approve / Request Changes 改变正式审查状态，本仓额外注意两点：
 
@@ -240,6 +245,8 @@
 
 关键词：`validated_at: 2026-10-23`、`validated_ref: 17754f89771f9e1a6e90c7b50b7ff0f20e7f2f3e`（PR #2056 Head）、
 `applies_to: 本仓所有 PR 的审批动作`、`recheck_when: ruleset 9930477 的 required_approving_review_count 变更、或 review.md §0.3/R11 修改`。
+
+</details>
 
 <a id="r-pc45-01"></a>
 
@@ -656,7 +663,7 @@ fixture_qualification.py 改为消费产品 compatibility.json`。
 
 `--env-file` 走的是 dotenv 解析，`\` 是转义符。把 `tmp_path / "x.db"` 的原生 Windows 路径直接拼进
 `f"...DATABASE_URL=sqlite+aiosqlite:///{tmp_path / 'x.db'}"`，env 解析后变成
-`sqlite+aiosqlite:///C:Usersalex...`，CLI 侧报 `sqlite3.OperationalError: unable to open database file`；
+`sqlite+aiosqlite:///C:Users<USER>...`，CLI 侧报 `sqlite3.OperationalError: unable to open database file`；
 在进程内直接构造 `SQLiteConfig(url=...)` 不受影响，因为不经过 dotenv。
 
 - 实测 #2304：head `a4dc0b11` 的 `tests/e2e/test_access_ownership_migration.py` 整文件在 Windows 上
@@ -994,9 +1001,7 @@ mock 单测（`_Connection`/`_Result` 返回固定行）只能证明路由分支
 | 位置 | 门禁 | 取值来源 |
 |---|---|---|
 | `release/upgrade-support.json` `schema_review.persistence_sha256` | `make upgrade-policy-check` → `scripts/upgrade_release_gate.py::load_policy` | `managed_digest(ROOT)`：`builtin/persistence`、`builtin/code`、`server/identity.py`、`server/authz`、`limits.py` 下 `.py/.sql/.json`，CRLF→LF，排序 JSON 再哈希 |
-| `desktop/src-tauri/src/transport/operations.json`、`desktop/ui/src/generated/operations.ts` 的 `contractSha256` | `pnpm --dir desktop generate --check`（`desktop/scripts/generate.mjs` 逐文件文本全等） | `sha256(raw openapi 文本, CRLF→LF)`（`generate.mjs` 的 `const digest = createHash("sha256").update(raw.replaceAll("
-","
-"))`） |
+| `desktop/src-tauri/src/transport/operations.json`、`desktop/ui/src/generated/operations.ts` 的 `contractSha256` | `pnpm --dir desktop generate --check`（`desktop/scripts/generate.mjs` 逐文件文本全等） | `sha256(raw openapi 文本, CRLF→LF)`（`generate.mjs` 的 `const digest = createHash("sha256").update(raw.replaceAll("\r\n","\n"))`） |
 | `desktop/src-tauri/src/connections/compatibility.json` 的 qualification 记录 | `desktop/src-tauri/tests/session.rs::bundled_qualification_allows_explicit_scope_browsing` | 从 `operations.json` 取 `contractSha256`，在 profiles 里找同摘要记录，找不到 `.expect(...)` panic |
 
 - 实测：head `8464c739` → `managed_digest 6f826ce3`（= 声明值）、`openapi e958f47c`（= 三处一致）；master `9a424e77` → `53f1fd23` / `9aabe256`；`git merge-tree --write-tree origin/master refs/pr/2270` 结果树 `616e2e5f` → `c4c51692` / `5e371014`，两个冲突块里的候选值分别是 head 与 master 各自的值，都不等于结果树的。
@@ -1339,7 +1344,7 @@ hand-merge 之后的「生成物是否真的重生成」不要靠肉眼比 diff�
    否则会被作者按「不在本 PR 范围」驳回。
 
 关键词：`validated_at: 2026-11-18`、`validated_ref: #2703 head 578b1184、#2704 head c05dfc72`、
-`toolchain: Python 3.14.3 / 工作区 .venv（D:/test/github/powercontext/.venv）`、
+`toolchain: Python 3.14.3 / 工作区 .venv（{WORKSPACE}/.venv）`、
 `applies_to: 任何改动 prompt 隐私、recall query 脱敏、或 capture 跳过逻辑的 PR`、
 `recheck_when: prompt_privacy.py 的正则、_redact_secrets 的 SECRET_PATTERNS、或 tests/fixtures/automatic_prompt_privacy.json 变化`。
 

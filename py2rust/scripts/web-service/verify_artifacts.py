@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 """非 JSON 产物的语义对照（xlsx / zip / bytes），随技能包 scripts/ 目录分发。"""
 from __future__ import annotations
 

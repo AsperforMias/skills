@@ -190,6 +190,15 @@ class PackageValidationTests(unittest.TestCase):
             any("unreferenced" in error and "unused.md" in error for error in validate(self.root))
         )
 
+    def test_interpreter_cache_is_not_reported_as_unreferenced(self):
+        # Running the skill's own scripts (preflight.py imports _config) writes
+        # __pycache__ next to the sources; the validator must not call its own
+        # tooling cache an orphan the next time it runs.
+        cache = self.skill / "references/__pycache__"
+        cache.mkdir()
+        (cache / "_config.cpython-312.pyc").write_bytes(b"\x00")
+        self.assertEqual([], [e for e in validate(self.root) if "unreferenced" in e])
+
     def test_link_to_hidden_entry_is_reported(self):
         # The target exists, so the archive build used to fail with "missing link target"
         # for a file that is present: the real defect is that hidden entries are never

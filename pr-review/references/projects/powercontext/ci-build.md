@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
 # PowerContext：CI、构建与依赖
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 <a id="r-pc02"></a>
 
@@ -195,8 +196,7 @@
   Windows/loopback 上多半一次写成功）；③ 平台矩阵里是否有 Windows 执行该用例。
 - **正确写法**：丢包路径要确定性驱动，而不是依赖内核缓冲——向 socketpair 写入「一条完整记录 + 一条截断记录」后
   正常关闭，`_close_channel` 必然统计 1 条残余；队列满路径则让 `deliver` 抛 `Full`。
-  本轮探针：`D:	est\github
-eview\oceanbase-powercontext-pr-2196\probes\probe_partial_close.py`（得到
+  本轮探针：`{REVIEW_ROOT}/oceanbase-powercontext-pr-2196/probes/probe_partial_close.py`（得到
   `delivered=['delivered-record']`、`drop_counts=[1]`）与 `probe_drop_metric2.py`（Windows 上整行送达的反证）。
 - **CI 归属**：`Main / windows-unit-portability` 在本 PR 里新增了 step `Verify spawned worker logging on Windows`
   （`uv run --locked --no-sync pytest -q tests/e2e/test_worker_logging.py`），即该文件的多平台覆盖由 **这一个** job 承担；
@@ -364,7 +364,7 @@ CI 为什么是绿的（R-PC03 的推论要用在这里）：`installation.yml` 
   两处 header 的 license URL 缩进不同（4 空格 vs 无缩进），合并时按文件冲突处理，别按「同一修复可自动合并」预期。
 
 关键词：`validated_at: 2026-11-06`、`validated_ref: master 69b2d7e2 / run 42153866834（job 127683257158）、#2457 head a676623b、#2270 head 95e1626f`、
-`applies_to: 本日 master 基线；`recheck_when: master 的 `lifecycle.rs` 补上 header、或 `.licenserc.yaml` 的 header/ignore 规则变化`。
+`applies_to: 本日 master 基线`、`recheck_when: master 的 `lifecycle.rs` 补上 header、或 `.licenserc.yaml` 的 header/ignore 规则变化`。
 
 <a id="r-pc93"></a>
 

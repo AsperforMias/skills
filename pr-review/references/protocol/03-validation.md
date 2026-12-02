@@ -14,7 +14,7 @@
 | C++ | 项目构建/测试命令；有 `compile_commands.json` 时运行 `clang-tidy` |
 | Java | Maven/Gradle 项目现有 Checkstyle、SpotBugs、测试任务 |
 | Python | 项目已有 Ruff/Flake8、Mypy/Pyright/ty、Pytest 配置 |
-| **依赖审计** | Go `govulncheck ./...`；Rust `cargo audit` / `cargo deny check`；Node `pnpm audit --prod`；Python `pip-audit`；跨生态 `osv-scanner -r .`；告警 `gh api repos/{owner}/{repo}/dependabot/alerts?state=open` |
+| **依赖审计** | Go `govulncheck ./...`；Rust `cargo audit` / `cargo deny check`；Node `pnpm audit --prod`；Python `pip-audit`；跨生态 `osv-scanner -r .`；告警 `gh api repos/<OWNER>/<REPO>/dependabot/alerts?state=open` |
 | **链接检查** | 仓库已有检查器、`lychee` 或 `markdown-link-check`；离线检查用于本地路径与受支持的锚点，远端 URL 另行核对 |
 | **许可证** | 核对 SPDX 元数据或实际许可文本；`cargo deny check licenses` / `license-checker` / `pip-licenses` 提供调查线索 |
 
@@ -109,7 +109,7 @@ Lint、CodeQL、CodeRabbit、Copilot 等自动工具输出只能作为审查线�
 - 先记录声称被测试的 SHA，再定位对应的 Check Run、Workflow Run 和 Job。查询 Check Runs 时使用检查实际关联的提交 SHA，可从 `headRefOid`、`potentialMergeCommit` 或当前 merge-group SHA 查起：
 
   ```bash
-  gh api "repos/{owner}/{repo}/commits/[SHA]/check-runs?filter=all&per_page=100" --paginate --slurp
+  gh api "repos/<OWNER>/<REPO>/commits/[SHA]/check-runs?filter=all&per_page=100" --paginate --slurp
   ```
 
   `filter=all` 用于取得全部匹配结果。查询须完整分页并保存原始响应。若结果超过单次 check-suite 遍历上限，按 GitHub Checks API 的 check-suite 分页方式继续取证。该接口只查找在指定仓库中创建并关联到目标 SHA 的 checks。查询为空时，按检查来源和关联 SHA 追查 Actions run 和 job。fork PR 还需核对检查实际创建在哪个仓库。

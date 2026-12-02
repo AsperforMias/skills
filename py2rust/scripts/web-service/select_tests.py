@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 """变更影响面选测：由 git diff 推出只需跑哪些测试套。
 
 配置（环境变量）：
@@ -48,17 +49,22 @@ def common_consumers() -> list[str]:
 
 def changed_files(since: str | None) -> list[str]:
     root = str(rs_root())
+    # -z + core.quotepath=off：非 ASCII 路径不被加引号、含空格路径不按行拆错；
+    # 引号路径会让前缀匹配和扩展名判断双双失败（实测导致定向选择漏判）。
+    git = ["git", "-c", "core.quotepath=off"]
     cmds = [
-        ["git", "-C", root, "diff", "--name-only"],
-        ["git", "-C", root, "diff", "--cached", "--name-only"],
+        git + ["-C", root, "diff", "--name-only", "-z"],
+        git + ["-C", root, "diff", "--cached", "--name-only", "-z"],
     ]
     if since:
-        cmds.append(["git", "-C", root, "diff", "--name-only", f"{since}..HEAD"])
+        cmds.append(git + ["-C", root, "diff", "--name-only", f"{since}..HEAD", "-z"])
+    # 未跟踪的新文件（如新增 migrations/*.sql）不影响 git diff 输出，但同样影响测试选择。
+    cmds.append(git + ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"])
     out: set[str] = set()
     failed = False
     for cmd in cmds:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            r = subprocess.run(cmd, capture_output=True, check=False)
         except OSError as exc:
             print(f"WARN: git diff 失败（{cmd[-1]}）：{exc}", file=sys.stderr)
             failed = True
@@ -67,7 +73,9 @@ def changed_files(since: str | None) -> list[str]:
             print(f"WARN: git diff 失败（{cmd[-1]}）：{r.stderr.strip()}", file=sys.stderr)
             failed = True
             continue
-        out.update(x.strip() for x in r.stdout.splitlines() if x.strip())
+        out.update(
+            x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x
+        )
     if failed:
         print("WARN: 改动集不完整，保守退回全量", file=sys.stderr)
         return []
@@ -95,7 +103,11 @@ def select(files: list[str]) -> tuple[list[str], list[str], bool]:
                 or f.endswith((".rs", ".toml", ".lock"))
             ):
                 return ALL_TESTS, [f"crate 外依赖/配置改动 {f} -> 全量"], True
-            continue
+            if f.endswith(".md"):
+                continue
+            # workspace 根的 migrations/、.sqlx/ 等无法证明与本 crate 无关（编译期宏
+            # 或运行时可能读取）：无法归类的路径一律全量，不做定向选择。
+            return ALL_TESTS, [f"crate 外无法归类的改动 {f} -> 全量"], True
         rel = f[len(prefix):].lstrip("/")
         if Path(f).name in GLOBAL_FILES:
             return ALL_TESTS, [f"公共层改动 {f} -> 全量"], True

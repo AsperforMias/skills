@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
 # PowerContext：平台、工具与环境
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 <a id="r-pc05"></a>
 
@@ -29,7 +30,7 @@
 
 1. `git clone --bare --filter=blob:none https://github.com/oceanbase/powercontext.git <镜像>/source/repo.git`（约 5 MB，blob 按需拉取）；
 2. `git fetch --no-tags origin refs/pull/<N>/head:refs/pr/<N>`；用 `git merge-base --is-ancestor <base> refs/pr/<N>` 确认 base 关系，`git cat-file -e <sha>^{commit}` 固定对象；
-3. 只导出需要的子树，避免全树 checkout：`git archive refs/pr/<N> src tests > tree.tar`，再用 **Python `tarfile`** 解压（`tar -xzf` 对 git archive/base 产物也会偶发报错）；
+3. 只导出需要的子树，避免全树 checkout：`git archive refs/pr/<N> src tests > tree.tar`，再用 **Python `tarfile`** 解压（`tar -xzf` 对 git archive/base 产物也会偶发报错）。**时效警示**：本条与第 1 步的 `--filter=blob:none` 组合在 2026-11-21 实测对大子树不可用——promisor 惰性 fetch 会对每个缺 blob 单独 fetch-pack，取约 60 个文件的子树跑满 10 分钟后 0 字节失败（exp-141 追加）；届时改用 `gh api .../tarball/<sha>` 归档回放，小子树（个位数文件）仍可用本条；
 4. 跑测试时复用用户开发目录的 venv 解释器并让它导入镜像源码：
    `PYTHONPATH=<镜像>/tree/src <repo>/.venv/Scripts/python.exe -m pytest <目标文件> -q -p no:cacheprovider`。
    `PYTHONPATH` 优先于 editable 安装的 `.pth` finder，已验证 `powercontext.__file__` 指向镜像（venv 为 Python 3.14.3，`aiosqlite 0.22.1` / `httpx 0.28.1` / `sqlalchemy 2.0.51`）。
@@ -246,7 +247,7 @@ host.py 984bcac8、app.py f87ca5ff）`、`toolchain: WSL Ubuntu / Python 3.13.11
   （`if not dry_run and isinstance(database, (SQLiteConfig, SeekDBConfig))`，`else None`），OceanBase 落到
   `journal is None`，两处保护（缺 journal 即拒绝、写 pending transition）整体跳过 ⇒ OceanBase 上 apply 退出 0 但日志永久不可验证。
 - 复算工具：`server_bundle(embedding_profile=...)` 直接算两套 `checksums` 比对，不需要 checkout，也不需要数据库；
-  探针见 `D:/test/github/review/oceanbase-powercontext-pr-2615/probes/probe_journal_gap.py`。
+  探针见 `{REVIEW_ROOT}/oceanbase-powercontext-pr-2615/probes/probe_journal_gap.py`。
 
 关键词：`validated_at: 2026-11-16`、`validated_ref: #2615 head 9275f2cc（profile_transitions.py blob a930e9f1、bundle.py 153-155、cli.py 690-716）`、
 `applies_to: 改动 embedding profile / vector 声明 / 维护日志校验的 PR`、

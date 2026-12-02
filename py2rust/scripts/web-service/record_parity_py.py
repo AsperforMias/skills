@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：parity「Python 侧响应」离线基线录制/校验器，Web 服务专档工具链。
 #       Rust 反复改代码时不再需要每次起 Python 服务重跑全部 case；
 #       基线冻结后由 parity.sh --replay 只打 Rust 侧，复用 parity_diff.py 对比。
@@ -24,7 +25,7 @@ import re
 import shutil
 import sys
 
-from _config import env_file, load_cases, py_ref, rs_root  # py_ref 只在 testclient 解析
+from _config import env_file, load_cases, py_ref, rs_root  # py_ref 只在 testclient 解析, parse_env_file, postgres_uri
 from datetime import datetime, timezone
 from parity_diff import apply_case_normalization, compare_headers, parse_raw
 from pathlib import Path
@@ -47,20 +48,24 @@ def write_text(path: Path, text: str) -> None:
 
 
 def read_cfg() -> dict:
-    cfg = {}
-    for line in env_file().read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        cfg[k.strip()] = v.strip().strip('"').strip("'")
-    return cfg
+    # 统一走 _config.parse_env_file：支持 export 前缀、成对引号与行内注释。
+    return parse_env_file(env_file())
 
 
-def raw_from_response(status: int, headers: dict, text: str) -> str:
-    """合成 curl -i 格式，供 parity_diff.parse_raw 消费（传输层头会被它忽略）。"""
+def raw_from_response(status: int, headers, text: str) -> str:
+    """合成 curl -i 格式，供 parity_diff.parse_raw 消费（传输层头会被它忽略）。
+
+    headers 接受 httpx.Headers（重复头逐行保留）或 dict / (k, v) 二元组序列；
+    不要用 dict(r.headers) 收敛：重复响应头会被逗号拼接成单行，与 parity_diff
+    的逐条列表形状不一致。
+    """
+    items = (
+        headers.multi_items() if hasattr(headers, "multi_items")
+        else headers.items() if hasattr(headers, "items")
+        else headers
+    )
     lines = [f"HTTP/1.1 {status} OK"]
-    for k, v in headers.items():
+    for k, v in items:
         if k.lower() not in {"date", "server", "content-length", "connection", "keep-alive"}:
             lines.append(f"{k}: {v}")
     return "\n".join(lines) + "\n\n" + text
@@ -77,7 +82,7 @@ def db_fingerprint() -> str | None:
         import asyncpg
 
         cfg = read_cfg()
-        uri = cfg["DATABASE_URI"].replace("postgresql+asyncpg://", "postgres://").split("?")[0]
+        uri = postgres_uri(cfg["DATABASE_URI"])
 
         async def go() -> str:
             conn = await asyncpg.connect(uri)
@@ -314,7 +319,7 @@ def cmd_testclient(args) -> int:
     build_app = load_hook(hook_spec)
 
     cfg = read_cfg()
-    uri = cfg["DATABASE_URI"].split("?")[0]
+    uri = postgres_uri(cfg["DATABASE_URI"])
     engine = create_async_engine(uri, pool_pre_ping=True)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     result = build_app(factory, cfg)
@@ -374,7 +379,7 @@ def cmd_testclient(args) -> int:
                 if headers:
                     kwargs["headers"] = headers
                 r = client.request(c.get("method") or "GET", path, **kwargs)
-                raw = raw_from_response(r.status_code, dict(r.headers), r.text)
+                raw = raw_from_response(r.status_code, r.headers, r.text)
                 write_text(out / f"{name}{SUFFIX}", raw)
                 files[name] = sha(raw.encode())
 

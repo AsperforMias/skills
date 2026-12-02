@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 # apache/dubbo-go-pixiu Review 补充规则
 
@@ -25,5 +26,5 @@
 ## 构建与测试边界（Windows 沙箱）
 
 - `go build ./...` 在本仓库 Windows 下失败于 `admin/core/zap.go: undefined: utils.GetWriteSyncer`（定义在 `admin/utils/rotatelogs_unix.go`，无 windows 变体）。该文件未被 PR 1046 改动，属 Base 既有平台缺口，不得归责 PR。替代做法：直接对目标包执行 `go test ./pkg/config/schema/...`、`go test ./admin/logic/...`。
-- `admin/logic` 的 `opa_test.go` 全部依赖 loopback，在本沙箱必然失败（见 `review.md` 第 13.1 节）。核对本域改动时用 `-run` 过滤出目标用例（如 `-run 'RouteBinding|Publish|Draft'`）再判读结果。
+- `admin/logic` 的 `opa_test.go` 全部依赖 loopback，2026-10-08 在本机 Windows 沙箱实测失败。该现象是本条记录的实测结论，不是协议判定：`review.md` §13.1 不预设 loopback 被阻断，在其他环境引用前必须重新验证。核对本域改动时用 `-run` 过滤出目标用例（如 `-run 'RouteBinding|Publish|Draft'`）再判读结果。
 - `validated_at`: 2026-10-08；`validated_ref`: Head `12a9be583176e26c9ee29a7ebc82deaa4c6fda66`（PR 1046）；`applies_to`: `admin/` 与 `pkg/config/` 的本地构建与测试；`toolchain`: Windows amd64 Go 1.27.0；`recheck_when`: 新增 `admin/utils/rotatelogs_windows.go`、zap 初始化重构，或 OPA 测试改为不依赖真实监听。

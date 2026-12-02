@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：在 Docker 容器内跑 Rust 构建 / 测试 / 自检。
 #       ★ 关键：CARGO_TARGET_DIR 指向容器内部文件系统（命名卷），源码卷只读写源码，
 #       构建期海量临时文件的写入与删除都留在容器内，不经过宿主机的文件监控、杀毒或删除保护。
@@ -19,6 +20,11 @@ ACTION="${1:-test}"
 ROOT_POSIX=$(cd "$(dirname "$0")" && pwd)
 PY=${FSC_PYTHON:-python3}
 ENV_FILE=${FSC_ENV_FILE:?请设置 FSC_ENV_FILE 指向 Python 项目的 .env}
+# 相对路径以 `-v app.env:/tmp/app.env` 传给 docker 会被当成命名卷；先转绝对路径。
+case "$ENV_FILE" in
+  /*) ;;
+  *) ENV_FILE="$(cd "$(dirname "$ENV_FILE")" && pwd)/$(basename "$ENV_FILE")" ;;
+esac
 IMAGE=${FSC_DOCKER_IMAGE:?请设置 FSC_DOCKER_IMAGE，参见 assets/config.example.env}
 TARGET=${FSC_RUST_TARGET:-x86_64-unknown-linux-musl}
 PACKAGE=${FSC_PACKAGE:-app}
@@ -40,7 +46,11 @@ fi
 
 # 可选构建前钩子：某些环境需要额外清理，由使用者显式设置（默认不做任何删除）。
 if [ -n "${FSC_PRE_BUILD_HOOK:-}" ]; then
-  eval "$FSC_PRE_BUILD_HOOK" >/dev/null 2>&1 || true
+  echo ">>> 执行 FSC_PRE_BUILD_HOOK"
+  if ! eval "$FSC_PRE_BUILD_HOOK"; then
+    echo "ERROR: FSC_PRE_BUILD_HOOK 退出码 $?，中止构建（输出如上，不吞错）。" >&2
+    exit 1
+  fi
 fi
 
 # 磁盘水位守卫：容器卷满时 cargo 写 sqlite 失败会「静默挂起」（CPU 停滞、日志停在 Compiling），
@@ -101,7 +111,7 @@ case "$ACTION" in
   serve)
     PORT=${FSC_PORT:-18080}
     INNER='FSC_BIND=0.0.0.0:'"$PORT"' cargo run --target '"$TARGET"' -p '"$PACKAGE"' --bin '"$PACKAGE"
-    PORT_ARGS=(-p "$PORT:$PORT")
+    PORT_ARGS=(-p "127.0.0.1:$PORT:$PORT")
     ;;
   *) echo "用法: bash scripts/verify-docker.sh [verify|test|test-changed|check|clippy|fmt|fmt-apply|serve]" >&2; exit 2 ;;
 esac

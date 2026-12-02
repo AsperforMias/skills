@@ -6,6 +6,8 @@
 
 这些脚本服务 [Web 服务迁移专档](../../references/web-service/index.md)，只在 FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移中选用。它们按目标项目根下的 `scripts/` 布局编写：`parity.sh` 用自身上一级目录作为项目根，并调用同目录的 `_config.py`、`record_parity_py.py`。请把本目录内容复制到目标项目的 `scripts/`，并从目标项目根执行下列命令；在本技能目录内直接运行会把技能目录误当成项目根。
 
+许可：本目录脚本与 `assets/web-service/` 的模板按 `Apache-2.0 AND MIT` 分发，每个文件自带 `SPDX-License-Identifier: Apache-2.0 AND MIT` 头；把文件复制进目标项目时保留该头。MIT 文本见 `py2rust/licenses/MIT-py2rs-migration-expert.txt`，来源与改编说明见 `../../references/web-service/provenance.md`。
+
 所有脚本通过 `_config.py` 读取环境变量，包内无机器特定路径。先复制 [config.example.env](../../assets/web-service/config.example.env) 并填好：
 
 | 变量 | 必需 | 说明 |
@@ -29,8 +31,13 @@
 | `FSC_TEST_MAP` | 否 | 域 → 测试套映射 JSON，供 `select_tests.py` 使用 |
 | `FSC_MAX_LINES` / `FSC_EXEMPT` | 否 | 结构检查的行数上限 / 已登记豁免 |
 | `FSC_MIN_FREE_GB` | 否 | 构建前磁盘水位守卫（默认 25GB，设 `0` 关闭） |
+| `FSC_DISK_ROOT` | 否 | 磁盘水位检查的挂载点，默认 `FSC_RS_ROOT`（`verify-docker.sh`） |
+| `FSC_SINCE` | 否 | `test-changed` 的 diff 基线 ref（`verify-docker.sh`） |
+| `FSC_SKIP_CHECK` | 否 | `parity.sh --replay` 设为 `1` 时跳过 `record_parity_py.py check` 预检 |
+| `FSC_RECORDED_DIR` | 否 | 冻结基线 recordings 目录，默认 `<FSC_RS_ROOT>/output/parity/recordings` |
+| `FSC_BIND` | 否 | `serve` 时容器内应用绑定的地址:端口，默认 `0.0.0.0:<FSC_PORT>`；宿主侧端口发布已固定绑 `127.0.0.1`，仅本机回环可达 |
 | `FSC_TARGET_TEST_SECONDS` / `FSC_TARGET_SERVE_SECONDS` | 否 | 轮次台账的节奏判据，默认 70 / 20 秒 |
-| `FSC_PGMQ_WORKER` / `FSC_OSS_BASE_URL` | 否 | 外部副作用开关 / 外储 base；默认关闭，凭据走环境变量 |
+| `FSC_PGMQ_WORKER` / `FSC_OSS_BASE_URL` | 否 | 被测应用自身读取的项目级配置（经 `.env` 传入容器/应用），仓库脚本不读取；默认关闭，凭据走环境变量 |
 
 `testclient` 的项目适配契约：`FSC_TESTCLIENT_HOOK` 指向的模块（或 `.py` 文件）提供 `build_app(session_factory, cfg)`，返回 `(app, loaded, failed)`；模块自己负责 include router、注册异常处理器和覆盖项目依赖，脚本不导入任何应用内部模块。
 

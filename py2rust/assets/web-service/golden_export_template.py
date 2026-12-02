@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 """golden 导出脚本模板 —— 按实际项目替换 按项目填写 部分。
 
 红线：
@@ -13,6 +14,8 @@ import json
 import os
 import sys
 from pathlib import Path
+
+from _config import parse_env_file
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -45,13 +48,7 @@ PARITY_DEFS: list[tuple[str, str, int, str]] = [
 
 
 def read_cfg() -> dict:
-    cfg = {}
-    for line in Path(os.environ["FSC_ENV_FILE"]).read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            cfg[k.strip()] = v.strip().strip('"').strip("'")
-    return cfg
+    return parse_env_file(os.environ["FSC_ENV_FILE"])
 
 
 def build_app() -> FastAPI:
@@ -99,8 +96,15 @@ def main() -> int:
             write_json(GOLDEN / f"<batch>_{name}.json", r.json())
             write_text(
                 RECORDINGS / f"<batch>_{name}.py.txt",
-                raw_from_response(r.status_code, dict(r.headers), r.text),
+                raw_from_response(r.status_code, r.headers, r.text),
             )
+            # GOLDEN_DEFS 的 recordings 只有存在同名 case 时才会被回放；
+            # 不同步补写 case 的话这些快照是死资产（不进 manifest、回放用不到）。
+            write_json(CASES / f"<batch>_{name}.json", {
+                "name": f"<batch>_{name}", "method": "GET", "path": path, "query": "",
+                "headers": {}, "body": None, "expected_status": expected,
+                "purpose": "golden 快照回放",
+            })
             print(f"OK golden {name} status={expected}")
 
     for name, path, expected, purpose in PARITY_DEFS:

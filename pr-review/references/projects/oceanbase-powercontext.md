@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
 # oceanbase/powercontext 项目索引
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 已确认仍适用的仓库专属规则与选定协议共同生效；稳定 ID 保留，按表检索相关模块。下表完整列出本次导入规则，分类不改变规则含义。
 
@@ -22,7 +23,7 @@
 | R-PC09 | R-PC09. Python 侧的可执行审查方式（裸克隆 + archive + 复用工作区 venv） | [平台、工具与环境](powercontext/environment.md#r-pc09) |
 | R-PC10 | R-PC10. CI 作业全集（2026-10-09 实测） | [CI、构建与依赖](powercontext/ci-build.md#r-pc10) |
 | R-PC11 | R-PC11. 缺陷位于 PR 正文（非 Diff 行）时的发布路由 | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc11) |
-| R-PC12 | R-PC12. `CHANGES_REQUESTED` 是独立阻塞项，且本仓无人可旁路（2026-10-09 实证） | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc12) |
+| R-PC12 | R-PC12. `CHANGES_REQUESTED` 是独立阻塞项；旁路主体随 ruleset 配置变化，须现查（2026-10-17 复核） | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc12) |
 | R-PC13 | R-PC13. 迁移版本号必须跨 PR 核对（并行 PR 会撞号） | [存储、身份与迁移](powercontext/storage-identity.md#r-pc13) |
 | R-PC14 | R-PC14. 「启动期 ensure 加列」必须与离线迁移布局登记保持一致（已实证） | [存储、身份与迁移](powercontext/storage-identity.md#r-pc14) |
 | R-PC15 | R-PC15. 新增文档里的版本号必须登记到 `scripts/release_version.py`（已实证） | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc15) |
@@ -52,7 +53,7 @@
 | R-PC39 | R-PC39. MiniMax 宿主适配：数据目录四级回落、`enabled` 在读侧与写侧语义不同、安装记录键 = `sha256(data_dir)`（2026-10-23 实测） | [宿主、并发与生命周期](powercontext/hosts-lifecycle.md#r-pc39) |
 | R-PC40 | R-PC40. `desktop/` 验收 harness 走显式文件枚举，安装包验收步骤的结论可以直接引用（2026-10-23 实测） | [宿主、并发与生命周期](powercontext/hosts-lifecycle.md#r-pc40) |
 | R-PC41 | R-PC41. macOS 诊断进程组的 reap/kill 顺序，与 Desktop macOS CI 的覆盖基线（2026-10-23 实测） | [CI、构建与依赖](powercontext/ci-build.md#r-pc41) |
-| R-PC42 | R-PC42. 用户显式要求时才提交 `APPROVE`，且必须自带范围与 AI 参与声明（2026-10-23 实测） | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc42) |
+| R-PC42 | R-PC42（已退役）：提交 `APPROVE` 的做法与协议底线冲突（§0.4 不可覆盖） | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc42) |
 | R-PC43 | R-PC43. `quality` 的 `ty-check` 钩子覆盖 `tests/`：断言 `logging` 的动态 `extra` 字段必须走 `getattr` / `cast`（已实证） | [CI、构建与依赖](powercontext/ci-build.md#r-pc43-01) |
 | R-PC44 | R-PC44. Desktop 只有 Windows（`nsis`）与 macOS 打包形态，平台分支判据是「macOS vs 其余」（已实证） | [平台、工具与环境](powercontext/environment.md#r-pc44-01) |
 | R-PC45 | R-PC45. `compatibility.json` 的资格记录是「按 Server commit 追加」的数组，并行 PR 撞 `contractSha256` 时要按双记录冲突处理 | [审查、契约与公共行为](powercontext/review-contracts.md#r-pc45-01) |

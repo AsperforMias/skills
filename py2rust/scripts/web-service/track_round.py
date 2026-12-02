@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：轮次台账 —— 记录每次 verify-docker.sh 动作（耗时 / 退出码），批次收尾
 #       用 report 复盘「钱花在哪一轮」，analyze 定位「时间花在哪个动作」并给加速判据。
 #       verify-docker.sh 已在每次 docker run 后自动调用本脚本（失败不影响构建结果）。

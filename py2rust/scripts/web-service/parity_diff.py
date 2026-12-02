@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：解析 scripts/parity.sh 产出的 curl -i 原始响应，做 status + header + body 逐字段 diff。
 # 不做：不打印任何凭据值；不自行发请求；不修改任何服务或数据。
 # 判定口径：A/B/C 差异分类，见 references/web-service/methodology.md §3。
@@ -122,40 +123,62 @@ def canon(v):
 
 
 def _declared_json(headers: dict) -> bool | None:
-    """按响应 Content-Type 判定是否 JSON；缺头时返回 None（兼容旧记录按 JSON 尝试）。"""
-    ct = headers.get("content-type")
-    if not ct:
+    """按响应 Content-Type 判定是否 JSON；缺头时返回 None（兼容旧记录按 JSON 尝试）。
+
+    headers 的值是列表（重复头逐条保留，见 parse_raw）；取最后一条与旧 dict 覆盖语义一致。
+    """
+    values = headers.get("content-type")
+    if not values:
         return None
+    ct = values[-1]
     base = ct.split(";", 1)[0].strip().lower()
     return base in {"application/json", "text/json"} or base.endswith("+json")
 
 
-def parse_raw(raw: str):
-    head, _, body = raw.replace("\r\n", "\n").partition("\n\n")
+def parse_raw(raw: str | bytes):
+    """解析 curl -i 原始响应，返回 status / headers / payload / json_error。
+
+    headers 为 ``dict[str, list[str]]``：重复头（如多条 Set-Cookie）逐条保留，
+    不再用 dict 覆盖成「只留最后一条」——那会把 A 侧多发的会话 cookie 判成 PASS。
+    非 JSON body 保留原始字节（bytes），保证非法字节序列的差异也能被比较到。
+    """
+    if isinstance(raw, bytes):
+        head_b, _, body = raw.replace(b"\r\n", b"\n").partition(b"\n\n")
+        head = head_b.decode("utf-8", "replace")
+    else:
+        head, _, body = raw.replace("\r\n", "\n").partition("\n\n")
     lines = head.splitlines()
     status = int(lines[0].split()[1]) if lines else 0
-    headers = {}
+    headers: dict[str, list[str]] = {}
     for line in lines[1:]:
         if ":" in line:
             key, value = line.split(":", 1)
             if key.strip().lower() not in IGNORED_HEADERS:
-                headers[key.strip().lower()] = value.strip()
+                headers.setdefault(key.strip().lower(), []).append(value.strip())
     declared = _declared_json(headers)
     json_error = None
     if declared is False:
-        # 明确不是 JSON：保留原始文本，避免 `"ok"` 与 `ok` 都被当成同一个字符串。
+        # 明确不是 JSON：保留原始内容（bytes），避免 `"ok"` 与 `ok` 都被当成同一个字符串。
         payload = body
     else:
         try:
-            payload = json.loads(body)
-        except json.JSONDecodeError as exc:
+            text = body.decode("utf-8") if isinstance(body, bytes) else body
+            payload = json.loads(text)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             payload = body
             if declared:
                 json_error = str(exc)
     return status, headers, payload, json_error
 
 
-def diff(a, b, path="") -> list:
+def diff(a, b, path="", check_key_order=True) -> list:
+    """逐字段比较；`check_key_order=False` 时跳过 JSON 对象的键顺序检查。
+
+    键顺序差异单独成条（键集合相同时才检查，键集合不同由「只在一侧存在」覆盖）：
+    methodology.md 承诺 golden 逐字段对比能发现键顺序，而旧实现按排序后的键比较，
+    `{"id":1,"name":"x"}` 与 `{"name":"x","id":1}` 会被判成 PASS。
+    """
+
     def numeric(x) -> bool:
         return isinstance(x, (int, float)) and not isinstance(x, bool)
 
@@ -163,23 +186,26 @@ def diff(a, b, path="") -> list:
         return [f"{path}: 类型 {type(a).__name__} != {type(b).__name__}"]
     if isinstance(a, dict):
         out = []
+        if check_key_order and set(a) == set(b) and list(a) != list(b):
+            out.append(f"{path}: 键顺序不一致")
         for key in sorted(set(a) | set(b)):
             if key not in a or key not in b:
                 out.append(f"{path}.{key}: 只在一侧存在")
             else:
-                out.extend(diff(a[key], b[key], f"{path}.{key}"))
+                out.extend(diff(a[key], b[key], f"{path}.{key}", check_key_order))
         return out
     if isinstance(a, list):
         if len(a) != len(b):
             return [f"{path}: 数组长度 {len(a)} != {len(b)}"]
         out = []
         for i, (x, y) in enumerate(zip(a, b)):
-            out.extend(diff(x, y, f"{path}[{i}]"))
+            out.extend(diff(x, y, f"{path}[{i}]", check_key_order))
         return out
     return [] if a == b else [f"{path}: 值不一致"]
 
 
 def compare_headers(a_headers: dict, b_headers: dict, ignored: set[str]) -> list:
+    """比较有意义响应头；值是列表（重复头逐条保留），逐条相等才算一致。"""
     out = []
     for name in sorted(MEANINGFUL_HEADERS - ignored):
         left, right = a_headers.get(name), b_headers.get(name)
@@ -247,9 +273,11 @@ def main() -> int:
         status_bad = a_status != b_status or (
             a_status != expected or b_status != expected
         )
-        ignored_headers = set(case.get("ignore_headers") or [])
+        ignored_headers = {h.strip().lower() for h in (case.get("ignore_headers") or [])}
         header_issues = compare_headers(a_headers, b_headers, ignored_headers)
-        body_issues = diff(a_body, b_body, "body")
+        body_issues = diff(
+            a_body, b_body, "body", check_key_order=not case.get("ignore_key_order")
+        )
         permutation_only = bool(body_issues) and canon(a_body) == canon(b_body)
         json_issues = []
         if a_json_err:

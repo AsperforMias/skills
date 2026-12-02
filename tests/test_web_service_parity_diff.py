@@ -109,6 +109,109 @@ class ParityDiffCoverageTest(unittest.TestCase):
         self.assertEqual(result.stdout.count("| stale |"), 1, result.stdout)
         self.assertIn("有响应但缺少 case 定义", result.stdout)
 
+    # ---- 差异检测负向覆盖：任何一类差异都必须能被报表发现，退出码非 0 ----
+
+    COOKIE_PY = (
+        "HTTP/1.1 200 OK\ncontent-type: application/json\n"
+        'set-cookie: a=1\nset-cookie: s=X\n\n{"id":1}'
+    )
+    COOKIE_RS = (
+        "HTTP/1.1 200 OK\ncontent-type: application/json\n"
+        'set-cookie: b=2\nset-cookie: s=X\n\n{"id":1}'
+    )
+
+    def test_duplicate_set_cookie_difference_detected(self):
+        self.case("c1")
+        self.response("c1", "py", self.COOKIE_PY)
+        self.response("c1", "rs", self.COOKIE_RS)
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("header set-cookie: 值不一致（不打印 cookie 值）", result.stdout)
+        self.assertNotIn("PASS (A=0)", result.stdout)
+
+    def test_identical_duplicate_set_cookie_passes(self):
+        self.case("c1")
+        self.response("c1", "py", self.COOKIE_PY)
+        self.response("c1", "rs", self.COOKIE_PY)
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| c1 | 200 | 200 | 0 | PASS (A=0) |", result.stdout)
+
+    def test_key_order_difference_detected(self):
+        self.case("c1")
+        self.response("c1", "py", OK_JSON.replace('{"data":{"id":1}}', '{"id":1,"name":"x"}'))
+        self.response("c1", "rs", OK_JSON.replace('{"data":{"id":1}}', '{"name":"x","id":1}'))
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("键顺序不一致", result.stdout)
+        self.assertNotIn("PASS (A=0)", result.stdout)
+
+    def test_key_order_ignorable_by_case(self):
+        case = {"name": "c1", "path": "/x", "expected_status": 200, "ignore_key_order": True}
+        (self.cases / "c1.json").write_text(json.dumps(case), encoding="utf-8")
+        self.response("c1", "py", OK_JSON.replace('{"data":{"id":1}}', '{"id":1,"name":"x"}'))
+        self.response("c1", "rs", OK_JSON.replace('{"data":{"id":1}}', '{"name":"x","id":1}'))
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| c1 | 200 | 200 | 0 | PASS (A=0) |", result.stdout)
+
+    def test_body_value_change_detected(self):
+        self.case("c1")
+        self.response("c1", "py")
+        self.response("c1", "rs", OK_JSON.replace('{"id":1}}', '{"id":2}}'))
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("值不一致", result.stdout)
+        self.assertNotIn("PASS (A=0)", result.stdout)
+
+    def test_status_change_detected(self):
+        self.case("c1")
+        self.response("c1", "py")
+        self.response("c1", "rs", OK_JSON.replace("HTTP/1.1 200", "HTTP/1.1 500"))
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("status: py=200 rs=500 期望=200", result.stdout)
+
+    def test_meaningful_header_change_detected(self):
+        self.case("c1")
+        self.response("c1", "py")
+        self.response(
+            "c1",
+            "rs",
+            OK_JSON.replace(
+                "content-type: application/json", "content-type: application/json\nlocation: /a"
+            ),
+        )
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("header location:", result.stdout)
+
+    def test_ignore_headers_is_case_insensitive(self):
+        case = {"name": "c1", "path": "/x", "expected_status": 200, "ignore_headers": ["Location"]}
+        (self.cases / "c1.json").write_text(json.dumps(case), encoding="utf-8")
+        self.response("c1", "py")
+        self.response(
+            "c1",
+            "rs",
+            OK_JSON.replace(
+                "content-type: application/json", "content-type: application/json\nlocation: /a"
+            ),
+        )
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| c1 | 200 | 200 | 0 | PASS (A=0) |", result.stdout)
+
+    def test_non_json_body_bytes_difference_detected(self):
+        self.case("c1")
+        self.response("c1", "py")
+        (self.run_dir / "c1.py.txt").write_bytes(
+            b"HTTP/1.1 200 OK\ncontent-type: text/plain\n\nok\xff"
+        )
+        (self.run_dir / "c1.rs.txt").write_bytes(b"HTTP/1.1 200 OK\ncontent-type: text/plain\n\nok")
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("值不一致", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

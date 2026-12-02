@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 # apache/dubbo-admin Review 补充规则
 
@@ -12,11 +13,11 @@
 - `applies_to`: 所有基于同一长期分支（本例 `ai`）逐层叠加的 PR 系列，以及任何 target 非默认分支的 PR
 - `recheck_when`: PR 描述里出现「blocked by / merge after / 合并顺序」字样，或 `gh api compare/<prev>...<cur>` 的 `behind` 为 0
 
-GitHub 的 Files changed 页对堆叠 PR 展示的是**相对 base 分支的累计 diff**，不是本层增量。实测 `#1608`：页面显示 `+7279/−872`、99 个文件；用 `git diff 6ada4033...6d2501bc` 得到的真实增量是 **`+86/−2`、4 个文件** —— 差 7193 行。到 `#1611` 累计已到 `+16913/−988`、139 文件，若 7 层攒到一起合，等于要求维护者一次审 1.7 万行。
+Files changed 页的展示范围取决于堆叠形态（`review.md` §2.2）：GitHub 原生堆叠 PR（有 stack 元数据）展示本层增量；本仓实例是**描述声明的链式 PR**（各层 Base 仍指向共享的 `develop`，靠描述声明合并顺序），页面展示的是**相对共享基线的累计 diff**，不是本层增量。实测 `#1608`：页面显示 `+7279/−872`、99 个文件；用 `git diff 6ada4033...6d2501bc` 得到的真实增量是 **`+86/−2`、4 个文件** —— 差 7193 行。到 `#1611` 累计已到 `+16913/−988`、139 文件，若 7 层攒到一起合，等于要求维护者一次审 1.7 万行。
 
-审查流程：
+审查流程（堆叠关系的认定按 §2.2 执行：stack 元数据优先、父层 OID 对齐；下述 compare 检查是对已认定链路的复核）：
 
-1. 先用 `gh api repos/<owner>/<repo>/compare/<prevHead>...<curHead> --jq '{ahead:.ahead_by, behind:.behind_by}'` 确认是**严格 ancestor 链**（`behind == 0`）；`behind > 0` 说明该层已分叉，按普通 PR 审。
+1. 用 `gh api repos/<owner>/<repo>/compare/<prevHead>...<curHead> --jq '{ahead:.ahead_by, behind:.behind_by}'` 复核是**严格 ancestor 链**（`behind == 0`）；`behind > 0` 说明该层已分叉，按普通 PR 审。
 2. 逐层用 `git diff <prevHead>...<curHead>` 生成增量，行号引用一律以**本层 Head** 为准（增量 diff 的行号与累计 diff 的行号不同）。
 3. 在 review 里同时给出两个数字（累计 / 增量）并说明差异，否则作者和维护者会误判工作量。
 4. 增量 ≤ 200 行而累计 ≥ 5000 行的层（如 `#1608`）要特别标注，这类 PR 最容易被「Files changed 太大」误判为无法审。
@@ -30,7 +31,7 @@ GitHub 的 Files changed 页对堆叠 PR 展示的是**相对 base 分支的累�
 
 `gh api .../pulls/<n>/reviews --input` 的 `commit_id` 用 12 位短 SHA 会返回 `422 Variable $commitOID of type GitObjectID was provided invalid value`。这个报错不提示「太短」，容易被误判成 PR 已关闭或无权限。批量审查时先把所有 Head 汇总成 `number<TAB>full_sha` 的清单（本例 `heads.txt`）再逐条提交。
 
-若首次提交返回 `404 Not Found`，不要直接怀疑权限：先用最小 payload（`{"commit_id": "<sha>", "event": "COMMENT", "body": "test"}`）验证可写性，再逐步加长正文定位问题。注意这样会留下一条正文为 `test` 的 review，而 `DELETE /reviews/<id>` 对已提交的 review 返回 `422 Can not delete a non-pending pull request review` —— 只能用 `PUT /reviews/<id>` 把 `body` 覆盖为正式内容，无法清理。
+若首次提交返回 `404 Not Found`，不要直接怀疑权限：先核对仓库身份、PR 状态与当前凭据对该仓库的可见性（`gh api repos/<owner>/<repo>/pulls/<n>` 是否可读），404 多为权限不足或仓库不可见。**不得发布占位或探测性 review**（`R11` 禁止占位发布，且已提交的 review 无法删除：`DELETE /reviews/<id>` 返回 `422 Can not delete a non-pending pull request review`，只能用 `PUT /reviews/<id>` 覆盖正文）。发布前在本地核对 payload 与 `commit_id`，一次以正式正文提交。
 
 ## `mergeable_state` 会过期，冲突必须用 merge-tree 复核
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：preflight 静态自查表 —— 1 秒扫完、不占容器轮次。把写码后的接线与
 #       case 完整性检查脚本化，重点防两类已发生过的事故：
 #       (1) 新增子域忘了在聚合器接线 / router.rs 忘了 merge（曾因容器 fmt 回退
@@ -34,10 +35,15 @@ def wired_modules(text: str) -> set[str]:
 
     两种注册写法都要认：聚合域用 `X::router()`（含 .merge 与链式起点），
     明细域用 `.route(path, get(X::handler))`。只看 `X::router()` 会漏报明细域。
+
+    只统计 router() 函数体内的引用，没有 router() 的文件不贡献接线证据：
+    文件其他位置的 `use super::detail::DetailDto` 也含 `X::` 形式，把整个文件
+    算进去会让「声明了但未接线」的域被无关 use 骗过检查。
     """
-    m = re.search(r"pub\s+fn\s+router\s*\([^)]*\)\s*->\s*Router<AppState>\s*\{(.*?)\n\}", text, re.S)
-    body = m.group(1) if m else text
-    return set(re.findall(r"\b(\w+)::", body))
+    m = re.search(r"pub\s+fn\s+router\s*\([^)]*\)[^{;]*\{(.*?)\n\}", text, re.S)
+    if not m:
+        return set()
+    return set(re.findall(r"\b(\w+)::", m.group(1)))
 
 
 def check_wiring() -> list[str]:
@@ -93,7 +99,14 @@ def check_cte() -> list[str]:
 
 def check_cases() -> list[str]:
     warns = []
-    files = sorted(CASES.rglob("*.json"))
+    files = sorted(CASES.glob("*.json")) + sorted(CASES.glob("*/*.json"))
+    # case 发现规则必须与 _config.load_cases / parity.sh 一致（顶层 + 一层嵌套）；
+    # 更深的 case 双跑永远不会执行，preflight 若用 rglob 会虚报 case 数。
+    deep = sorted(set(CASES.rglob("*.json")) - set(files))
+    for p in deep:
+        warns.append(
+            f"case 嵌套超过一层，双跑不会执行: {p.relative_to(CASES).as_posix()}"
+        )
     seen: dict[str, str] = {}
     names = set()
     for f in files:

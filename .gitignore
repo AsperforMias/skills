@@ -5,6 +5,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# Local agent working memory (never publish; see CONTRIBUTING.md on user data)
+.workbuddy/
+
 # Local credentials and task evidence
 .env
 .env.*

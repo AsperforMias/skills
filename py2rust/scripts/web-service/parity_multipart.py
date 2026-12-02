@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：parity 回放用 multipart / 固定 content-type 请求体生成器。
 # 用法：python scripts/parity_multipart.py <case.json> <out.body>
 #   - case 含 multipart：写出确定性 body（固定 boundary），stdout 打印 content-type；

@@ -16,13 +16,13 @@
 `gh pr checks --required` 的 stdout、stderr 和退出码必须保存；pending 通常返回 8，空结果也可能返回非零。该命令只列出已产生且被标为 required 的检查，不能独自确定规则集合。准备给出合并肯定结论、PR 修改 CI/规则或出现缺失/异常检查时，核对目标分支适用的 branch protection、rulesets（包括继承规则）与 merge 状态。可使用以下只读 API 入口；对列表接口必须完整分页，对每个返回的 ruleset id 单独读取规则内容，并把目标分支名按 URL 路径要求正确编码：
 
 ```bash
-gh api "repos/{owner}/{repo}/rulesets?includes_parents=true&per_page=100" --paginate
-gh api "repos/{owner}/{repo}/rulesets/{ruleset_id}?includes_parents=true"
-gh api "repos/{owner}/{repo}/rules/branches/{baseRefName}?per_page=100" --paginate
-gh api "repos/{owner}/{repo}/branches/{baseRefName}/protection"
+gh api "repos/<OWNER>/<REPO>/rulesets?includes_parents=true&per_page=100" --paginate
+gh api "repos/<OWNER>/<REPO>/rulesets/[RULESET_ID]?includes_parents=true"
+gh api "repos/<OWNER>/<REPO>/rules/branches/[baseRefName]?per_page=100" --paginate
+gh api "repos/<OWNER>/<REPO>/branches/[baseRefName]/protection"
 ```
 
-`rules/branches/{branch}` 用于核对该分支当前生效的 ruleset 规则。rulesets 列表与详情用于核对来源、继承、enforcement、conditions、bypass actors 和规则参数。经典分支保护单独查询 `branches/{branch}/protection`，仅核对经典必需状态检查时可查询 `branches/{branch}/protection/required_status_checks`。分别核对两类规则。空集合仅在请求成功、分页完整且权限覆盖目标范围时说明对应规则来源未发现适用规则。经典保护返回 `403`，或返回 `404` 且无法确认仓库、分支及读取权限时，记为无法确认。按以下情况解释：
+`rules/branches/<branch>` 用于核对该分支当前生效的 ruleset 规则。rulesets 列表与详情用于核对来源、继承、enforcement、conditions、bypass actors 和规则参数。经典分支保护单独查询 `branches/<branch>/protection`，仅核对经典必需状态检查时可查询 `branches/<branch>/protection/required_status_checks`。分别核对两类规则。空集合仅在请求成功、分页完整且权限覆盖目标范围时说明对应规则来源未发现适用规则。经典保护返回 `403`，或返回 `404` 且无法确认仓库、分支及读取权限时，记为无法确认。按以下情况解释：
 
 - **已确认未配置必需状态检查**：适用规则已核全且没有此要求，空结果不构成缺口，不额外要求一个非空的 required checks 列表。其他审批、部署等规则仍须满足。
 - **配置了必需检查但未完成**：逐项说明失败、等待、缺失或未触发，不把总体绿色替代规则对账。

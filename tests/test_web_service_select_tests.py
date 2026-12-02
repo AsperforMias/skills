@@ -86,6 +86,30 @@ class SelectTestsTest(unittest.TestCase):
         self.change("crates/app/src/routes/user/list.rs", "crates/app/migrations/001_init.sql")
         self.assertEqual(self.select(), "ALL (全量)")
 
+    def test_workspace_root_sql_runs_everything(self):
+        self.git("add", "-A")  # 保持工作区干净基线，仅新增未跟踪文件
+        (self.root / "migrations").mkdir(exist_ok=True)
+        (self.root / "migrations" / "0001_init.sql").write_text("v1\n", encoding="utf-8")
+        self.assertEqual(self.select(), "ALL (全量)")
+
+    def test_untracked_crate_sql_runs_everything(self):
+        (self.root / "crates" / "app" / "migrations").mkdir(parents=True, exist_ok=True)
+        (self.root / "crates" / "app" / "migrations" / "0002.sql").write_text(
+            "v1\n", encoding="utf-8"
+        )
+        # 未跟踪文件 git diff 不列出，但必须影响选择：crate 内迁移回落全量。
+        self.assertEqual(self.select(), "ALL (全量)")
+
+    def test_non_ascii_untracked_path_selects_normally(self):
+        (self.root / "crates" / "app" / "src" / "routes" / "user").mkdir(
+            parents=True, exist_ok=True
+        )
+        # core.quotepath 会把非 ASCII 路径加引号；quotepath=off + -z 下应正常定向。
+        (self.root / "crates" / "app" / "src" / "routes" / "user" / "列表.rs").write_text(
+            "v1\n", encoding="utf-8"
+        )
+        self.assertEqual(self.select(), "user_test")
+
 
 if __name__ == "__main__":
     unittest.main()

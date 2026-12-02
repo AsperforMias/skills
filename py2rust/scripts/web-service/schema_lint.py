@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 # 用途：schema lint —— 把 PG 列类型快照与 Rust repo 层取值点做静态核对，
 #       在写码后 1 秒发现 int4/int8 之类类型错（历史批次踩过的坑），
 #       不用等到容器 test 报 500。项目禁用 sqlx 编译期宏时，此脚本是
@@ -14,7 +15,7 @@ import json
 import re
 import sys
 
-from _config import crate_root, env_file, rs_root
+from _config import crate_root, env_file, rs_root, parse_env_file, postgres_uri
 
 ROOT = rs_root()
 SNAPSHOT = ROOT / "output/schema_snapshot.json"
@@ -211,13 +212,8 @@ def cmd_refresh() -> int:
     except ImportError:
         print("ERROR: 需要 asyncpg（用 <PY_PROJECT>/.venv/Scripts/python.exe）", file=sys.stderr)
         return 1
-    cfg = {}
-    for line in env_file().read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            cfg[k.strip()] = v.strip().strip('"').strip("'")
-    uri = cfg["DATABASE_URI"].replace("postgresql+asyncpg://", "postgres://").split("?")[0]
+    cfg = parse_env_file(env_file())
+    uri = postgres_uri(cfg["DATABASE_URI"])
 
     async def go():
         conn = await asyncpg.connect(uri)

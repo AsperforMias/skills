@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 """通用配置：所有路径由环境变量提供，包内不含任何机器特定路径。
 
 必需：FSC_RS_ROOT（Rust 项目根）
@@ -65,3 +66,45 @@ def load_cases() -> dict[str, dict]:
         case["_name"] = case.get("name") or p.stem
         out[case["_name"]] = case
     return out
+
+def parse_env_file(path) -> dict:
+    """统一的 .env 解析：支持 `export KEY=v`、成对引号、行内注释。
+
+    此前 record_parity_py / schema_lint / golden_export_template 各拷贝一份
+    简化解析：`export KEY=v` 被解析成键 `export KEY`，`KEY="x" # note` 被解析成
+    `x" # note`。三处现在都改用本函数，行为只有一份。
+    """
+    cfg: dict = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("\'", '"'):
+            value = value[1:-1]
+        else:
+            # 行内注释：引号外以 ` # ` 起头的部分丢弃。
+            hash_pos = value.find(" #")
+            if hash_pos != -1:
+                value = value[:hash_pos].rstrip()
+        cfg[key] = value
+    return cfg
+
+
+def postgres_uri(sqlalchemy_uri: str) -> str:
+    """把 SQLAlchemy URL 换成裸 postgres:// 供 asyncpg 使用，保留查询参数。
+
+    旧实现 `split("?")[0]` 会把 sslmode 等连接参数一起丢掉，导致需要参数的
+    数据库连不上。
+    """
+    uri = sqlalchemy_uri.replace("postgresql+asyncpg://", "postgres://")
+    scheme, sep, rest = uri.partition("://")
+    if not sep:
+        return uri
+    head, has_query, query = rest.partition("?")
+    return f"{scheme}://{head}?{query}" if has_query else f"{scheme}://{head}"
+

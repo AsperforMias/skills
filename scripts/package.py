@@ -4,6 +4,7 @@
 
 import argparse
 import hashlib
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path
@@ -44,13 +45,15 @@ def build_packages(root, output):
     errors = validate(root)
     if errors:
         raise ValueError("Invalid source packages:\n" + "\n".join(errors))
-    output.mkdir(parents=True, exist_ok=True)
-    archives = []
-    checksums = []
+    # Check every package BEFORE writing anything: a failing later package must not leave
+    # a partially written output directory behind (docs/validation.md promises that).
+    packages = []
     for entry in skill_entrypoints(root):
         package = entry.parent
         if output.is_relative_to(package):
             raise ValueError("Output must be outside skill directories")
+        if package.is_symlink():
+            raise ValueError(f"{package.name}: skill package directory is a symlink")
         # Hidden files and directories are editor and tooling artifacts: the validator
         # ignores them, so the archive must not ship them either. Sorting compares the POSIX
         # path text: comparing Path objects is case-insensitive on Windows, where `agents/`
@@ -68,29 +71,44 @@ def build_packages(root, output):
             for path in package.rglob("*")
         ):
             raise ValueError(f"{package.name}: distribution must not contain symlinks")
-        archive_path = output / f"{package.name}.zip"
-        with zipfile.ZipFile(archive_path, "w", compression=ARCHIVE_COMPRESSION) as archive:
-            for path in files:
-                name = path.relative_to(root).as_posix()
-                archive.writestr(archive_entry(name), path.read_bytes())
-        with tempfile.TemporaryDirectory(prefix="skill-distribution-") as task_temp:
-            extracted = Path(task_temp)
-            with zipfile.ZipFile(archive_path) as archive:
-                archive.extractall(extracted)
+        packages.append((package, files))
+    with tempfile.TemporaryDirectory(prefix="skill-distribution-output-") as build_temp:
+        archives = []
+        checksums = []
+        for package, files in packages:
+            archive_path = Path(build_temp) / f"{package.name}.zip"
+            with zipfile.ZipFile(archive_path, "w", compression=ARCHIVE_COMPRESSION) as archive:
                 for path in files:
-                    if (extracted / path.relative_to(root)).read_bytes() != path.read_bytes():
-                        raise ValueError(f"{package.name}: archive changed file contents")
-            errors = validate(extracted)
-            if errors:
-                raise ValueError("Invalid standalone archive:\n" + "\n".join(errors))
-        archives.append(archive_path)
-        checksums.append(
-            f"{hashlib.sha256(archive_path.read_bytes()).hexdigest()}  {archive_path.name}"
+                    name = path.relative_to(root).as_posix()
+                    archive.writestr(archive_entry(name), path.read_bytes())
+            with tempfile.TemporaryDirectory(prefix="skill-distribution-") as task_temp:
+                extracted = Path(task_temp)
+                with zipfile.ZipFile(archive_path) as archive:
+                    archive.extractall(extracted)
+                    for path in files:
+                        if (extracted / path.relative_to(root)).read_bytes() != path.read_bytes():
+                            raise ValueError(f"{package.name}: archive changed file contents")
+                errors = validate(extracted)
+                if errors:
+                    raise ValueError("Invalid standalone archive:\n" + "\n".join(errors))
+            archives.append(archive_path)
+            checksums.append(
+                f"{hashlib.sha256(archive_path.read_bytes()).hexdigest()}  {archive_path.name}"
+            )
+        # `newline="\n"` keeps the manifest byte-identical off Windows: `sha256sum -c` treats
+        # a carriage return as part of the file name and reports every entry as missing.
+        (Path(build_temp) / "SHA256SUMS").write_text(
+            "\n".join(checksums) + "\n", encoding="utf-8", newline="\n"
         )
-    # `newline="\n"` keeps the manifest byte-identical off Windows: `sha256sum -c` treats a
-    # carriage return as part of the file name and reports every entry as missing.
-    (output / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8", newline="\n")
-    return archives
+        # Everything succeeded: swap the staged output in wholesale. A stale SHA256SUMS
+        # next to refreshed zips would make `shasum -c` report every entry as missing.
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if output.is_dir() and not output.is_symlink():
+            shutil.rmtree(output)
+        elif output.exists() or output.is_symlink():
+            output.unlink()
+        shutil.move(str(build_temp), str(output))
+    return [output / archive.name for archive in archives]
 
 
 def main():

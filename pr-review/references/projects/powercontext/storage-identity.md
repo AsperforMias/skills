@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Modified for the 2026-11-26 skill adaptation; see references/provenance.md (relative to the skill root) for source attribution and changes. -->
+与 `review.md` 同时生效，只记录该仓库专属内容。
 
 # PowerContext：存储、身份与迁移
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
 
 <a id="r-pc13"></a>
 
@@ -24,7 +25,7 @@
   `git merge-tree --write-tree master refs/pr/<N>` 里是否出现 `CONFLICT (add/add)` 落在
   `mysql/versions/<rev>.py` 与 `schemas/{sqlite,mysql}-<rev>.json` 上（本次 31 处冲突里正是这三处）。
   结论应按「部分解决」表述：编号冲突的机制修了，具体编号又被占用。
-- **新增判据：PR 的 `base.sha` 会滞后于分支真实 tip**。本次 PR API 在整轮 review 中一直报 `base.sha=91805efd`，而 `branches/master` 已是 `90355b8e`；撞号核对必须用 `gh api repos/{owner}/{repo}/branches/master --jq .commit.sha` 的最新 tip 去列 `migrations/server_resources/{versions,mysql/versions,schemas}` 的文件名与 `revision` 字面值，不能只看 `baseRefOid`。同一 head 上 `mergeable` 由 `MERGEABLE` 变 `CONFLICTING`（`mergeStateStatus: DIRTY`）是并行 PR 抬高 base 的信号；此时 `potentialMergeCommit` 消失，不得再拿旧值当合并结果证据。
+- **新增判据：PR 的 `base.sha` 会滞后于分支真实 tip**。本次 PR API 在整轮 review 中一直报 `base.sha=91805efd`，而 `branches/master` 已是 `90355b8e`；撞号核对必须用 `gh api repos/<OWNER>/<REPO>/branches/master --jq .commit.sha` 的最新 tip 去列 `migrations/server_resources/{versions,mysql/versions,schemas}` 的文件名与 `revision` 字面值，不能只看 `baseRefOid`。同一 head 上 `mergeable` 由 `MERGEABLE` 变 `CONFLICTING`（`mergeStateStatus: DIRTY`）是并行 PR 抬高 base 的信号；此时 `potentialMergeCommit` 消失，不得再拿旧值当合并结果证据。
 - **连带面**：改号后 `release/upgrade-support.json` 的 `persistence_sha256` 必须重算（`scripts/upgrade_release_gate.py::managed_digest`），且 base 抬升会改 `openapi/powercontext.yaml` ⇒ 桌面端 `operations.json`/`ui/src/generated/*` 的 `contractSha256` 与 `compatibility.json` 的资格记录同时失效（本次 master 的摘要已是 `fd8f5dcf…`，PR 内仍是 `8f04516f…`）。
 
 - **2026-11-16 三方同号实例（#2674 / #2639 / #2664）**：master tip `ad0d0206` 链尾仍是 `v1_5_0_005`，三个 open PR
@@ -340,7 +341,7 @@ durations 文件的键数或 PR 正文里的用例数。`tests/test_oceanbase_ci
   Windows 上 `cargo test -p pc-gateway-core` 直接 `unresolved import`。Rust 行为证据只能取 Linux 侧 CI 或 WSL。
 
 关键词：`validated_at: 2026-11-21`、`validated_ref: #2583 277bc236、#2664 9615dcf8、#2674 9a3a0ac4、master 2f4997d9`、
-`toolchain: alembic 1.20.0 / Python 3.14.3（D:/test/github/powercontext/.venv）`、`applies_to: master`、
+`toolchain: alembic 1.20.0 / Python 3.14.3（{WORKSPACE}/.venv）`、`applies_to: master`、
 `recheck_when: 链尾 revision 变化、出现新的 revision 命名规则、或 bundle.py 的线性校验改动`。
 
 **2026-11-21 追加（shared draft `000` 已落地，复核判据随之改变）**：master `AGENTS.md` 现在把
