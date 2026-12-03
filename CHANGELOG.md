@@ -6,6 +6,22 @@
 
 ## Unreleased
 
+## v0.2.2 - 2026-12-03
+
+- `py2rust` web-service parity fidelity (#73, #75): `record_parity_py.py` builds the asyncpg engine through `asyncpg_engine_uri`, which normalizes the scheme and maps `sslmode` query parameters to SQLAlchemy's `ssl` argument, and `ignore_headers` stays lowercase end to end; parity diff compares non-JSON bodies by raw bytes, tolerates the recorder's single-line comma-joined header baseline one-way (reverse joins still fail), and reports key-order and value differences separately, with golden-template and testclient-replay tests.
+
+- `py2rust` web-service preflight and shell scripts (#76, #77): preflight collects wiring evidence only from top-level router functions found by brace matching with comments and literals masked, so impl blocks and test modules are no longer counted and the fallback full-file scan also masks comments while keeping the WARN; `parity.sh` exports `FSC_RS_ROOT` for the record/diff helpers, `verify-docker.sh` propagates real hook exit codes and injects bind addresses safely, and `lint_structure.sh` matches exemptions as whole lines.
+
+- `.env` parsing and packaging safety (#72, #74): `parse_env_file` reads quoted values up to the matching closing quote with trailing comments stripped and cuts unquoted values at the first whitespace `#`; `scripts/package.py` stages each output file under a random exclusive name so concurrent or hijacked runs cannot clobber each other, with the `tooling_artifact` filtering covered by tests.
+
+- Validation and prose checks (#78): fence detection uses CommonMark tokens so anchor checks only apply to prose (nested quotes, list items and tilde fences are handled), TAB checks skip fenced code, and exemption matching is exact-line; covered by new validator tests.
+
+- `pr-review` protocol consistency (#79): the §9 pending-confirmation merge gate is cross-referenced from R18, §8 and §10 with R19's exceptions aligned, the diff fallback spells out the `http.https://github.com/.extraheader` credential key, chained-PR description handling is documented, CORS wording separates data sensitivity from credential mode, and the preflight placeholder conventions and the review-contracts API path are corrected.
+
+- Docs dedupe and provenance (#80): experience entries move from `environment.md` into `review-contracts.md` and `ci-build.md` with index links updated, per-project applicability blocks across 24 files collapse into `applies_to` conditions, `docs/provenance.md` states `working_tree_sha256` is the input byte digest while `adapted_from_input` only marks adaptation (manifest booleans corrected) and the py2rust provenance pointer follows the authoritative field names; the v0.1.1 release note returns to its section and the CN changelog regains its `## 未发布` heading.
+
+Released as `v0.2.2` from `main`; this does not imply real-task acceptance.
+
 ## v0.2.1 - 2026-12-02
 
 - `pr-review` protocol and experience reconciliation (#64–#66): §01 preflight and §02 diff now share the same `baseRefOid` snapshot semantics, the probe-review advice and retired rule `R-PC42` are removed, the license gate points at `R17`, and the missing §12 first lines are added with stacked-PR wording unified across the protocol. In the experience library, `exp-152`'s 16 sub-entries become indexed `exp-160`–`exp-174`, with the one duplicating `exp-103` dropped, escape corruption (backslash paths, `replaceAll`) and an unbalanced backtick are repaired, machine paths and account names are parameterized, `exp-141`'s invalidation of `R-PC09`'s archive path is recorded, `exp-028` is aligned with `R03` and `exp-039`, and `exp-035`/`R-PC12` titles and index lines are corrected.

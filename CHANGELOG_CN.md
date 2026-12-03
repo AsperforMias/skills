@@ -6,6 +6,22 @@
 
 ## 未发布
 
+## v0.2.2 - 2026-12-03
+
+- `py2rust` Web 服务 parity 保真（#73、#75）：`record_parity_py.py` 经 `asyncpg_engine_uri` 构建 asyncpg 引擎，规范化 scheme 并把 `sslmode` 查询参数映射为 SQLAlchemy 的 `ssl` 实参，`ignore_headers` 全链路统一小写；parity diff 对非 JSON 正文按原始字节比较，单向容忍录制器的单行逗号拼接响应头基线（反向拼接仍报错），键序与值差异分开提示，并补 golden 模板与 testclient 重放测试。
+
+- `py2rust` Web 服务预检与 shell 脚本（#76、#77）：预检只从花括号配对找到的顶层 router 函数体内统计接线证据，注释与字面量已遮蔽——impl 块与测试模块不再计入，回退全文扫描同样遮蔽并保留 WARN；`parity.sh` 导出 `FSC_RS_ROOT` 供录制/比对脚本使用，`verify-docker.sh` 上报真实 hook 退出码并安全注入绑定地址，`lint_structure.sh` 按整行精确匹配豁免。
+
+- `.env` 解析与打包安全（#72、#74）：`parse_env_file` 引号值读到同种闭合引号并去掉尾部注释，无引号值在首个空白 `#` 处截断；`scripts/package.py` 每个输出文件用随机独占名在暂存目录创建，避免并发或同名劫持互相覆盖，`tooling_artifact` 过滤补齐测试。
+
+- 校验与正文检查（#78）：围栏判定改用 CommonMark token，锚点检查只作用于正文（处理嵌套引用、列表项与波浪线围栏），TAB 检查跳过围栏代码，豁免匹配改为整行精确；补校验器测试。
+
+- `pr-review` 协议一致性（#79）：§9 待确认项合并门禁在 R18、§8 与 §10 处交叉引用并统一 R19 的例外，diff 回退写明 `http.https://github.com/.extraheader` 凭据键，补充链式 PR 的描述处理，CORS 措辞按数据敏感性与凭据模式拆分，修正预检占位符约定与 review-contracts 的 API 路径。
+
+- 文档去重与来源记录（#80）：经验条目从 `environment.md` 迁入 `review-contracts.md` 与 `ci-build.md` 并更新索引链接，24 处项目与经验文件的适用性块改为 `applies_to` 条件，`docs/provenance.md` 明确 `working_tree_sha256` 是输入材料的字节摘要、`adapted_from_input` 只标记是否改编（清单布尔值修正），py2rust 的 provenance 指引跟随权威字段名；v0.1.1 发布行归位，中文变更记录恢复 `## 未发布` 标题。
+
+已从 `main` 发布为 `v0.2.2`；不表示真实任务验收。
+
 ## v0.2.1 - 2026-12-02
 
 - `pr-review` 协议与经验库对齐（#64–#66）：§01 预检与 §02 差异核对统一 `baseRefOid` 快照语义，移除 probe-review 建议并退役规则 `R-PC42`，许可门禁指向 `R17`，补齐 §12 缺失的首行并统一堆叠 PR 的措辞。经验库中 `exp-152` 的 16 个子项拆为带索引的 `exp-160`–`exp-174`，与 `exp-103` 重复的一项删除，修复转义损坏（反斜杠路径、`replaceAll`）与一处未闭合反引号，机器路径和账户名改为参数化，记录 `exp-141` 对 `R-PC09` 归档路径的失效，`exp-028` 与 `R03`、`exp-039` 对齐，并修正 `exp-035`/`R-PC12` 的标题与索引行。
