@@ -78,6 +78,15 @@ class PreflightTest(unittest.TestCase):
         self.assertIn("router.rs 未找到名为 router 或返回 Router 的函数", out)
         self.assertIn("顶层域 `user` 已 pub mod 但 router.rs 未 merge/引用", out)
 
+    def test_fallback_scan_ignores_comments_and_strings(self):
+        self.write(
+            "router.rs",
+            'routes! {}\n// user::router()\nconst NOTE: &str = "user::";\n',
+        )
+        out = self.run_preflight()
+        self.assertIn("router.rs 未找到名为 router 或返回 Router 的函数", out)
+        self.assertIn("顶层域 `user` 已 pub mod 但 router.rs 未 merge/引用", out)
+
     def test_use_outside_the_router_function_is_not_wiring(self):
         self.write(
             "router.rs", "pub fn app() -> Router {\n    Router::new().merge(user::router())\n}\n"

@@ -107,7 +107,7 @@ def check_wiring() -> list[str]:
     else:
         # 认不出路由函数时退回全文（去掉 use 语句），并提示人工确认。
         warns.append("router.rs 未找到名为 router 或返回 Router 的函数，按全文（不含 use）检查接线")
-        wired = set(re.findall(r"\b(\w+)::", RE_USE.sub("", router_rs)))
+        wired = set(re.findall(r"\b(\w+)::", RE_USE.sub("", mask_non_code(router_rs))))
     for mod in sorted(declared - wired):
         warns.append(f"顶层域 `{mod}` 已 pub mod 但 router.rs 未 merge/引用")
     # 聚合域：每个 routes/<域>/mod.rs 的子模块必须出现在 router() 里。
