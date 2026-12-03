@@ -97,6 +97,50 @@ class PreflightTest(unittest.TestCase):
         self.assertIn("user/mod.rs：子域 `detail` 已声明但 router() 未接线", out)
         self.assertNotIn("子域 `list`", out)
 
+    def test_router_method_inside_impl_is_not_wiring(self):
+        self.write(
+            "router.rs",
+            "pub fn build_router() -> Router {\n    Router::new()\n}\n\n"
+            "impl Builder {\n"
+            "    fn router(&self) -> Router {\n"
+            "        Router::new().merge(user::router())\n"
+            "    }\n"
+            "}\n",
+        )
+        out = self.run_preflight()
+        self.assertIn("顶层域 `user` 已 pub mod 但 router.rs 未 merge/引用", out)
+
+    def test_router_in_a_test_module_is_not_wiring(self):
+        self.write(
+            "router.rs",
+            "pub fn router() -> Router {\n    Router::new()\n}\n\n"
+            "#[cfg(test)]\nmod tests {\n"
+            "    fn app() -> Router {\n        Router::new().merge(user::router())\n    }\n"
+            "}\n",
+        )
+        out = self.run_preflight()
+        self.assertIn("顶层域 `user` 已 pub mod 但 router.rs 未 merge/引用", out)
+
+    def test_braces_in_comments_and_strings_do_not_end_the_body(self):
+        self.write(
+            "router.rs",
+            "pub fn router() -> Router {\n"
+            "    // closing } inside a comment\n"
+            '    let _ = "}";\n'
+            "    Router::new().merge(user::router())\n"
+            "}\n",
+        )
+        out = self.run_preflight()
+        self.assertIn("## 路由接线: PASS", out)
+
+    def test_commented_out_merge_is_not_wiring(self):
+        self.write(
+            "router.rs",
+            "pub fn router() -> Router {\n    Router::new() // .merge(user::router())\n}\n",
+        )
+        out = self.run_preflight()
+        self.assertIn("顶层域 `user` 已 pub mod 但 router.rs 未 merge/引用", out)
+
     def test_case_count_matches_the_cases_that_run(self):
         self.write(
             "router.rs", "pub fn router() -> Router {\n    Router::new().merge(user::router())\n}\n"

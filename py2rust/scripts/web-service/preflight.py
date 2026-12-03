@@ -30,25 +30,55 @@ def declared_modules(text: str) -> set[str]:
     return set(re.findall(r"^\s*(?:pub\s+)?mod\s+(\w+)\s*;", text, re.M))
 
 
-# 一个顶层 fn 的签名到函数体：名字、返回类型、函数体（到行首的 `}` 为止）。
+# fn 签名到函数体的左花括号：名字、返回类型。
 # 参数里可能有 `State(state): State<AppState>` 这样的括号，故用惰性匹配。
-RE_FN = re.compile(
-    r"\bfn\s+(\w+)\s*(?:<[^>{;]*>)?\s*\([^;{]*?\)\s*(?:->\s*([^{;]*?))?\s*\{(.*?)\n\}",
+RE_FN_HEAD = re.compile(
+    r"\bfn\s+(\w+)\s*(?:<[^>{;]*>)?\s*\([^;{]*?\)\s*(?:->\s*([^{;]*?))?\s*\{",
     re.S,
 )
 RE_USE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*;", re.M | re.S)
+# 注释、字符串与字符字面量：遮蔽后花括号配对与 `X::` 统计只看代码本身。
+RE_NOT_CODE = re.compile(
+    r"//[^\n]*"
+    r"|/\*.*?\*/"
+    r'|b?r(#*)".*?"\1'
+    r'|b?"(?:[^"\\]|\\.)*"'
+    r"|b?'(?:[^'\\\n]|\\[^\n]+?)'",
+    re.S,
+)
+
+
+def mask_non_code(text: str) -> str:
+    """把注释与字面量替换为等长空白（保留换行），位置与原文一一对应。"""
+    return RE_NOT_CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
 def router_bodies(text: str) -> list[str]:
-    """组装路由的函数体：名为 router，或返回类型含 `Router` 的 fn。
+    """组装路由的顶层函数体：名为 router，或返回类型含 `Router` 的 fn。
 
     顶层 router.rs 只约定文件名，函数可以叫 build_router / app 等，按返回类型认。
+    函数体按花括号配对截取；impl 块、mod 块里的 fn 不算，以免把测试辅助或
+    未被调用的方法当作接线证据。返回的函数体已遮蔽注释与字面量。
     """
-    return [
-        body
-        for name, ret, body in RE_FN.findall(text)
-        if name == "router" or re.search(r"\bRouter\b", ret or "")
-    ]
+    code = mask_non_code(text)
+    bodies = []
+    depth = 0
+    pos = 0
+    for m in RE_FN_HEAD.finditer(code):
+        if m.start() < pos:
+            continue
+        depth += code.count("{", pos, m.start()) - code.count("}", pos, m.start())
+        pos = m.end()
+        start = pos
+        inner = 1
+        while inner and pos < len(code):
+            ch = code[pos]
+            inner += (ch == "{") - (ch == "}")
+            pos += 1
+        name, ret = m.group(1), m.group(2) or ""
+        if depth == 0 and (name == "router" or re.search(r"\bRouter\b", ret)):
+            bodies.append(code[start : pos - 1])
+    return bodies
 
 
 def wired_modules(text: str) -> set[str]:
