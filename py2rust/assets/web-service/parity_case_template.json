@@ -10,5 +10,6 @@
   "purpose": "默认分页：覆盖 200 与空结果边界",
   "ignore_fields": [],
   "unordered_arrays": [],
-  "unordered_rows": []
+  "unordered_rows": [],
+  "ignore_key_order": false
 }

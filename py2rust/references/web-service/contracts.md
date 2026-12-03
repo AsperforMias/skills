@@ -61,7 +61,8 @@ with TestClient(app, raise_server_exceptions=False) as client:
   "purpose": "说明这条 case 覆盖什么分支",
   "ignore_fields": ["data.items.*.view_count"],
   "unordered_arrays": ["data.template_ids"],
-  "unordered_rows": ["data.items"]
+  "unordered_rows": ["data.items"],
+  "ignore_key_order": false
 }
 ```
 
@@ -76,6 +77,7 @@ with TestClient(app, raise_server_exceptions=False) as client:
 - 只用幂等只读请求；写接口的鉴权层对照可用「无 token → 401」，不会真写库。
 - **语义无序的数组**（两侧 `array_agg` 都无 `ORDER BY`）要用 case 的 `unordered_arrays` 声明 payload 相对路径，脚本只对登记路径排序；否则会周期性冒假 A 类差异。元素完整性仍逐个校验，不删键。
 - `unordered_rows` 用于**行级无序**：SQL 里 `ORDER BY` 没有二级排序键，兄弟行顺序随执行计划漂移。声明后两侧按行内 `id` 升序排序再 diff（元素不删、不忽略）；`id` 重复时再按整行 canonical JSON 兜底，避免同 id 行保留各自响应顺序。声明 `unordered_rows` 的行集应保证 `id` 唯一，确实重复时排序列必须能覆盖整行差异。与 `ignore_fields`（整字段剔除）、`unordered_arrays`（按值排序的数组）用途不同，别混用。
+- `ignore_key_order: true` 只跳过 JSON 对象的键顺序检查，键集合与值仍逐个比较。键顺序默认属于契约（见 methodology.md「字段声明序」）：出现「键顺序不一致」时先按 DTO 字段声明序修 Rust 侧，确认调用方不依赖键顺序后才登记。
 
 ## 4. 错误文案与枚举
 

@@ -212,6 +212,73 @@ class ParityDiffCoverageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("值不一致", result.stdout)
 
+    def test_non_json_body_equal_length_bytes_difference_detected(self):
+        self.case("c1")
+        head = b"HTTP/1.1 200 OK\ncontent-type: application/octet-stream\n\n"
+        (self.run_dir / "c1.py.txt").write_bytes(head + b"ok\xff")
+        (self.run_dir / "c1.rs.txt").write_bytes(head + b"ok\xfe")
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("body: 值不一致", result.stdout)
+        self.assertNotIn("PASS (A=0)", result.stdout)
+
+    def test_identical_non_utf8_bodies_pass(self):
+        self.case("c1")
+        raw = b"HTTP/1.1 200 OK\ncontent-type: application/octet-stream\n\nok\xff"
+        (self.run_dir / "c1.py.txt").write_bytes(raw)
+        (self.run_dir / "c1.rs.txt").write_bytes(raw)
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| c1 | 200 | 200 | 0 | PASS (A=0) |", result.stdout)
+
+    COOKIE_JOINED = (
+        'HTTP/1.1 200 OK\ncontent-type: application/json\nset-cookie: a=1, s=X\n\n{"id":1}'
+    )
+
+    def test_python_side_joined_duplicate_headers_pass(self):
+        # httpx `headers.items()` joins repeated headers; older recordings have that shape.
+        self.case("c1")
+        self.response("c1", "py", self.COOKIE_JOINED)
+        self.response("c1", "rs", self.COOKIE_PY)
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| c1 | 200 | 200 | 0 | PASS (A=0) |", result.stdout)
+
+    def test_python_side_joined_headers_with_other_values_fail(self):
+        self.case("c1")
+        self.response("c1", "py", self.COOKIE_JOINED)
+        self.response("c1", "rs", self.COOKIE_RS)
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("header set-cookie: 值不一致（不打印 cookie 值）", result.stdout)
+
+    def test_rust_side_joined_headers_fail(self):
+        # A Rust service that merges Set-Cookie lines breaks browsers; that stays a difference.
+        self.case("c1")
+        self.response("c1", "py", self.COOKIE_PY)
+        self.response("c1", "rs", self.COOKIE_JOINED)
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("header set-cookie: 值不一致（不打印 cookie 值）", result.stdout)
+
+    def test_key_order_hint_points_at_ignore_key_order(self):
+        self.case("c1")
+        self.response("c1", "py", OK_JSON.replace('{"data":{"id":1}}', '{"id":1,"name":"x"}'))
+        self.response("c1", "rs", OK_JSON.replace('{"data":{"id":1}}', '{"name":"x","id":1}'))
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("`ignore_key_order`", result.stdout)
+        self.assertNotIn("`unordered_arrays`", result.stdout)
+
+    def test_array_order_hint_points_at_unordered_arrays(self):
+        self.case("c1")
+        self.response("c1", "py", OK_JSON.replace('{"data":{"id":1}}', '{"ids":[1,2]}'))
+        self.response("c1", "rs", OK_JSON.replace('{"data":{"id":1}}', '{"ids":[2,1]}'))
+        result = self.run_diff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("`unordered_arrays`", result.stdout)
+        self.assertNotIn("`ignore_key_order`", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
