@@ -6,7 +6,7 @@
 # 前置条件：在仓库根目录运行；无外部依赖（纯 grep/find/awk）。
 # 环境变量：FSC_CRATE（crate 相对路径，默认 crates/app）、
 #           FSC_MAX_LINES（行数上限，默认 400）、
-#           FSC_EXEMPT（豁免文件相对 src 的路径，空格分隔）
+#           FSC_EXEMPT（豁免文件相对 src 的路径，空格分隔；路径含空格时改用换行分隔）
 # 退出码：0 全部通过；1 有 FAIL（或 --strict 下有任何 WARN）
 set -uo pipefail
 
@@ -42,11 +42,23 @@ fi
 
 # ── R7/R8：行数上限（豁免登记在 FSC_EXEMPT）──────────────────
 hdr "R7 单文件 < $MAXLINES 行（R8 豁免需登记）"
-over=$(find "$SRC" -name '*.rs' -exec wc -l {} + | awk -v m="$MAXLINES" '$1 > m && $2 != "total" {print $1"\t"$2}' | sort -rn)
+# 豁免按整行精确匹配：列表含换行时按行切分，否则按空格切分。
+case "$EXEMPT_LIST" in
+    *$'\n'*) exempt_lines=$EXEMPT_LIST ;;
+    *) exempt_lines=${EXEMPT_LIST// /$'\n'} ;;
+esac
+# 逐文件计行：路径可能含空格，不能经 awk 按字段切分。
+over=""
+while IFS= read -r -d '' f; do
+    n=$(wc -l < "$f")
+    n=${n//[[:space:]]/}
+    if [ "$n" -gt "$MAXLINES" ]; then over+="$n"$'\t'"$f"$'\n'; fi
+done < <(find "$SRC" -name '*.rs' -print0)
+over=$(printf '%s' "$over" | sort -rn)
 if [ -n "$over" ]; then
     while IFS=$'\t' read -r n f; do
         rel=${f#"$SRC"/}
-        if echo " $EXEMPT_LIST " | grep -q " $rel "; then
+        if printf '%s\n' "$exempt_lines" | grep -Fxq -- "$rel"; then
             yellow "WARN: 已登记豁免 $n 行 $f"
             warn=1
         else
