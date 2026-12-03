@@ -58,7 +58,25 @@ def markdown_links(text):
                 yield child.attrGet("src")
 
 
-FENCE_CLOSE = re.compile(r"[ \t]*(?:>{1,3} ?|[-*+] |\d+[.)] )?([`~])\1{2,}[ \t]*")
+# Container markers a fence closer can carry: blockquote markers at any depth, with the
+# indentation a list item adds. List markers never appear on a closer line.
+CONTAINER_PREFIX = re.compile(r"(?:[ \t]*>)*[ \t]*")
+ANCHOR = re.compile(r'<a\s+id=["\']([^"\']+)["\']')
+
+
+def fence_closed(token, lines):
+    """Tell whether a fence token ends on a closer of its own kind.
+
+    markdown-it extends an unclosed fence to the end of its container, so the token range
+    alone does not say whether a closer was found. A closer uses the opener's character,
+    is at least as long, and may carry only blockquote markers and indentation.
+    """
+    start, end = token.map
+    if end - start < 2 or end > len(lines):
+        return False
+    tail = CONTAINER_PREFIX.sub("", lines[end - 1], count=1).rstrip(" \t")
+    marker = token.markup
+    return len(tail) >= len(marker) and tail == marker[0] * len(tail)
 
 
 def prose_lines(text):
@@ -66,9 +84,9 @@ def prose_lines(text):
 
     Fence ranges come from the markdown-it tokens instead of a line-start regex: under
     CommonMark, a fence indented four spaces is an indented code block, and a fence
-    inside a blockquote or a list item carries a prefix the old regex never matched
-    (so it both missed exclusion and mis-read closers). A fence the document never
-    closes is still an error, judged from whether the token range ends on a closer.
+    inside a blockquote or a list item carries a prefix a line-start regex never matches
+    (so it both misses exclusion and mis-reads closers). A fence the document never
+    closes is still an error.
     """
     lines = text.splitlines()
     excluded = set()
@@ -77,12 +95,28 @@ def prose_lines(text):
             continue
         start, end = token.map
         excluded.update(range(start, min(end, len(lines))))
-        tail = lines[end - 1] if 0 <= end - 1 < len(lines) else ""
-        if not FENCE_CLOSE.fullmatch(tail):
+        if not fence_closed(token, lines):
             raise ValueError("unclosed Markdown fence")
     for i, line in enumerate(lines):
         if i not in excluded:
             yield line
+
+
+def explicit_anchors(text):
+    """List the `<a id="...">` anchors a reader can land on, in document order.
+
+    Only HTML the renderer emits counts: an anchor written inside a fenced example, an
+    indented code block or an inline code span is documentation of an anchor, not one.
+    """
+    anchors = []
+    for token in MARKDOWN.parse(text):
+        if token.type == "html_block":
+            anchors.extend(ANCHOR.findall(token.content))
+        elif token.type == "inline":
+            for child in token.children or ():
+                if child.type == "html_inline":
+                    anchors.extend(ANCHOR.findall(child.content))
+    return anchors
 
 
 def disk_entry(directory, name):
@@ -677,14 +711,10 @@ def validate(root):
                 continue
             errors.append(f"{package.name}: unreferenced file: {relative}")
     anchor_cache = {}
+    # Markdown link target -> its explicit anchors, or the fence error that hides them.
+    target_anchors = {}
     for document in documents:
         relative = document.relative_to(root).as_posix()
-        text, _, _ = scanned.get(document, (None, (), None))
-        if text is not None and "\t" in text:
-            # A literal TAB in Markdown prose is almost always escape corruption (`\t`
-            # interpreted as a control character while the source was generated or
-            # imported), so it is rejected instead of silently shipped.
-            errors.append(f"{relative}: literal TAB character in Markdown body")
         package = next(
             (entry.parent for entry in entries if document.is_relative_to(entry.parent)), None
         )
@@ -697,8 +727,13 @@ def validate(root):
         except ValueError as exc:
             errors.append(f"{relative}: {exc}")
             continue
-        anchors = re.findall(r'<a\s+id=["\']([^"\']+)["\']', "\n".join(lines))
-        for anchor, count in Counter(anchors).items():
+        if any("\t" in line for line in lines):
+            # A literal TAB outside fenced code is almost always escape corruption (`\t`
+            # read as a control character while the source was generated or imported, as
+            # in a backslash path). Inline code spans stay checked because such paths are
+            # usually written in them; fenced code keeps its TABs (gofmt, Makefiles).
+            errors.append(f"{relative}: literal TAB character in Markdown body")
+        for anchor, count in Counter(explicit_anchors(text)).items():
             if count > 1:
                 errors.append(f"{relative}: duplicate anchor: {anchor}")
         for destination in links:
@@ -750,16 +785,20 @@ def validate(root):
                             f"{anchor_error}"
                         )
                     elif is_markdown(link.target):
-                        # Anchors count only in prose: an `id="..."` inside a fenced
-                        # example or inline code is documentation, not a real anchor.
-                        try:
-                            prose = "\n".join(prose_lines(body))
-                        except ValueError as exc:
+                        if link.target not in target_anchors:
+                            try:
+                                list(prose_lines(body))
+                            except ValueError as exc:
+                                target_anchors[link.target] = exc
+                            else:
+                                target_anchors[link.target] = set(explicit_anchors(body))
+                        anchors = target_anchors[link.target]
+                        if isinstance(anchors, ValueError):
                             errors.append(
-                                f"{relative}: {link.target.relative_to(root).as_posix()}: {exc}"
+                                f"{relative}: {link.target.relative_to(root).as_posix()}: {anchors}"
                             )
                             continue
-                        if not re.search(rf'<a\s+id=["\']{re.escape(fragment)}["\']', prose):
+                        if fragment not in anchors:
                             errors.append(f"{relative}: missing explicit anchor: {destination}")
                     elif f'id="{fragment}"' not in body:
                         errors.append(f"{relative}: missing explicit anchor: {destination}")
