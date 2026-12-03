@@ -62,7 +62,13 @@ def async_sessionmaker(engine, **kwargs):
 def load_config_module():
     spec = importlib.util.spec_from_file_location("ws_config", SCRIPTS / "_config.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Loading writes no bytecode next to the script: a stray `__pycache__` in the skill
+    # package would end up in the archive, with a name that differs per Python version.
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
     return module
 
 
