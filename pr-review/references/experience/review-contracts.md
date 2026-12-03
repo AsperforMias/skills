@@ -3,7 +3,7 @@
 
 # 审查、契约与公共行为
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：本文件为导入的历史调查材料，各条目按 `review.md` §12 判定是否已确认仍适用；未确认的条目只作线索。
 
 <a id="exp-001"></a>
 
@@ -177,7 +177,7 @@
 
 - `validated_at: 2026-10-17`、`validated_ref: oceanbase/powercontext PR #1813/#2025/#2048`（head `cebd9af1`/`802f5bb2`/`1787c1a2`）、`applies_to: 以 notifications + last_run_at 判增量的自动化审查`、`recheck_when: 状态文件改为记录「上次已见评论 id 水位」或改用 GraphQL updatedAt 的评论级游标`。
 - 现象：上一轮的行内评论/评审推送晚于写回 `last_run_at`（本轮实测：`last_run_at=14:48:49Z`，自己的评论落在 `15:10–15:12Z`），于是下一轮把「自己造成的 `updated_at` 变化」重新判成增量，四个条目里三个是自我噪声，一个是 MERGED 通知。
-- 判据（逐条核对，不靠 `unread`，也不靠 `updated_at` 单字段）：① `headRefOid` 是否等于 `last_reviewed_head`；② `pulls/<N>/comments`、`issues/<N>/comments`、`pulls/<N>/reviews` 过滤 `updated_at > last_run_at` 后，`user.login` 是否只有本账号（含并发身份 `hidb4ai`）；③ `pulls/<N>/commits` 最后一条 `committer.date` 是否早于上一轮审查时间。三条都指向「无新增外部活动」即按增量去重规则跳过，不重开线程、不重复审查。
+- 判据（逐条核对，不靠 `unread`，也不靠 `updated_at` 单字段）：① `headRefOid` 是否等于 `last_reviewed_head`；② `pulls/<N>/comments`、`issues/<N>/comments`、`pulls/<N>/reviews` 过滤 `updated_at > last_run_at` 后，`user.login` 是否只有本账号（含并发身份 `<辅账号>`，见 [exp-032](hosts-lifecycle.md#exp-032)）；③ `pulls/<N>/commits` 最后一条 `committer.date` 是否早于上一轮审查时间。三条都指向「无新增外部活动」即按增量去重规则跳过，不重开线程、不重复审查。
 - 处理：跳过也要写回该条目的 `last_seen_updated_at`，并把 `last_run_at` 取本轮**实际开始**时间而不是上一轮开始时间，否则同一批自我评论会被反复重扫；`MERGED`/`CLOSED` 的通知按 R02 停止，只记录合并 SHA 与遗留未发布的 Finding。
 
 <a id="exp-039"></a>
@@ -1279,3 +1279,117 @@ blob 是 LF，于是同一份源码在报告里记录的摘要与 `git hash-obje
   另可只用 `cargo test -p pc-gateway-protocol` 在本机跑协议层（exact head 镜像 + 共享 `CARGO_TARGET_DIR` 十几秒完成）。
 - **跨 PR 的「致命环境变量」检查**：某 PR 把旧变量改成启动即退出时，用
   `git diff master <other_head> | grep '^+'` 扫其它在飞 PR 的新增行，能提前捞出合并顺序冲突。
+
+<a id="exp-162"></a>
+
+## 带 code 的完整性异常被并进 SQL 降级分支（2026-11-19 实测 #2674）
+
+- 现象：`enumerate_aliased_related` 为 `alias-chain` / `stale-recall` 五种不一致各起了 code，调用方却写成
+  `except Exception: _require_alias_snapshot(...); aliases = ()`，`_require_alias_snapshot` 只对「连接失效 / savepoint 不存在」重抛。
+  ⇒ 数据一致性错误静默退化成「少召回」，且无 `log_safely`，与同一函数里直连通道的 `stale-recall → _conflict` 不对称。
+- 判据：在降级 helper 里逐个列出会重抛的类型，与上游 `raise` 的 code 集合求差；差集里的 code 一旦属于完整性/版本一致性，
+  就不是「可降级的 SQL 失败」，至少要有运营日志。
+- 处置：按「SQL 层失败 vs 带 code 的完整性异常」两类分开写 except，并要求一条「一致性错误不会被吞」的用例。
+
+`validated_at: 2026-11-19`、`validated_ref: oceanbase/powercontext #2674 head faccf373`、
+`applies_to: 审查带 fail-open 降级路径的检索/索引代码`、
+`recheck_when: 该降级 helper 的类型集合或日志约定变化`。
+
+<a id="exp-163"></a>
+
+## 同一处无关改动出现在多个 open PR：按同名文件的 hunk 逐字比对（2026-11-19 实测 #2710 / #2713）
+
+- 现象：两个不同作者、不同主题的 PR 都在 `src/powercontext/server/dashboard/content.py:281-286` 重排了同一段，
+  一个把判断放在 `try` 前（#2713），一个放进 `try` 内（#2710），语义都与原实现等价。
+- 判据：看到与 PR 主题无关的文件时，先在其他 open PR 的同名文件里搜同一段（`gh api .../contents/<path>?ref=<head>`），
+  形态不同即构成合并冲突面；同时用「三个分支取值逐一展开」证明它是否真的等价，避免把它写成行为缺陷。
+- 处置：按「无关改动 + 冲突面」报，建议移出或单独 PR；不要按「逻辑错误」定级。
+
+`validated_at: 2026-11-19`、`validated_ref: oceanbase/powercontext #2710 head c66f8be0 / #2713 head fa34dc35`、
+`applies_to: 改动面里出现与标题无关的模块文件时`、
+`recheck_when: 两个 PR 的该 hunk 被移出或合并完成`。
+
+<a id="exp-164"></a>
+
+## 同一修复被两个 open PR 重复实现：比 blob 而不是比 hunk（2026-11-20 实测 #2658 / #2710）
+
+- 现象：两条不同提交信息（#2658 `307cfe28 fix(statistics): retry SQLite usage setup within batch budget`、
+  #2710 `1dcd3e46 fix(stats): retry SQLite usage writes after setup expiry`）改的是同一处
+  `src/powercontext/builtin/persistence/database.py`（`TimeoutError → ModelUsageAttemptExpired`）。
+- 判据：`git rev-parse <ref>:<path>` 逐文件比对两棵 head 树的 blob；相同即"同一实现被复制"，与 hunk 形态无关
+  （上一条针对的是形态不同的无关改动，本条针对完全相同的内容）。
+- 追加证据：若两者都改同一份单值声明（`release/upgrade-support.json::schema_review.persistence_sha256`），
+  且为它写的 rationale 句子**措辞不同**，则后合入者必然在该字段文本冲突。措辞差异要用 `difflib` 按句切分比对，
+  不要只看 sha 是否相同——sha 相同反而更容易被误判为"不会冲突"。
+- 处置：报"重复实现 + 合并顺序"，建议后合入方 rebase 掉整个改动；不要按"逻辑错误"定级。
+
+`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2658 head b75c0666 / #2710 head 16ab67ae`、
+`applies_to: 改动面里出现与 PR 标题无关的持久层/统计文件时`、
+`recheck_when: 任一 PR 被合入或 rebase`。
+
+<a id="exp-166"></a>
+
+## 模块级 fixture "被删除" 多数是上移到 conftest（2026-11-20 实测 #2658）
+
+- 现象：Diff 里两个 e2e 文件各删掉十几行 `import shutil` / `_ROOT` / `def gateway_binary()`，看起来会让
+  仍以该名作参数的用例名报 `NameError` 或静默 skip。
+- 判据：同 PR 的 `tests/e2e/conftest.py` 若同时新增同名 `@pytest.fixture(scope="session")`，删除就是去重；
+  session 作用域还顺带省掉每个模块各 build 一次的开销。只看被删文件不足以判定。
+- 处置：先 `grep -rn "def <fixture>" tests/` 确认定义仍存在再决定是否报；确无定义才按 P1 报可运行性问题。
+
+`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2658 head b75c0666`、
+`applies_to: Diff 中出现 fixture / helper 删除行且同 PR 改了 conftest 时`、
+`recheck_when: conftest 的 fixture 作用域或命名变化`。
+
+<a id="exp-168"></a>
+
+## 结构化日志的字段白名单会静默吞掉 `extra=`，`caplog` 断言是假绿（2026-11-20 实测 #2675）
+
+- 现象：新失败路径写 `log_safely(..., extra={"event": ..., "outcome": ..., "unit": ..., "error_type": ...})`，
+  作者还补了断言 `failures[0].error_type == "RuntimeError"`，看起来诊断完整。
+- 判据：查日志模块的 `_OPERATIONAL_FIELDS` 白名单（本仓 `server/logging.py`）；`_operational_payload()` 只按白名单取属性，
+  未登记的字段不会出现在 JSON/OTLP 输出里，但 `LogRecord` 上仍有该属性 ⇒ `caplog` 断言通过、实际输出没有。
+  验证方式：构造 `LogRecord` 直接调 `_operational_payload(record)`，看返回字典里有没有该键。
+- 处置：建议改用已登记且已文档化的词汇（`error_code`、有界 `error_category`），或补白名单 + 中英双语文档；
+  并要求测试断言格式化后的 payload 而不是 record 属性。定 P2（可观测性缺陷，不影响写入正确性）。
+
+`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2675 head e53da046`、
+`applies_to: 新增结构化事件或给既有事件补字段时`、
+`recheck_when: 日志白名单、formatter 或 observability 文档的字段表变化`。
+
+<a id="exp-171"></a>
+
+## PR diff 里的 hunk 可能早已在 master：判「本 PR 新增 / 与谁冲突」前先比 blob（2026-11-22 实测 oceanbase/powercontext #2727 / #2721）
+
+- 现象：`pulls/2727/files` 里 `server/dashboard/content.py` 有一段 12 行改动，看起来既是"与主题无关的重排"，又与在飞的
+  #2721（重写同一函数）冲突；`git merge-tree refs/pr/2721 refs/pr/2727` 确实报该文件与 `profile.html` 冲突。
+- 实测反证：`git ls-tree master -- <path>` 与 `git ls-tree refs/pr/2727 -- <path>` 的 blob **完全相同**
+  （`a9dce2b0…`），`git diff master refs/pr/2727 -- <path>` 为空 ⇒ 该改动已由 master 的另一个提交（`3720f29b`）合入，
+  PR 侧没有新增内容。原因是 merge-base（`b64ee80b`）早于那次合入，GitHub 的 Files changed 仍把它算进 PR 面。
+- 判据顺序：①`git rev-parse master:<path>` vs `git rev-parse refs/pr/<N>:<path>` 比 blob；②两者相同即不是本 PR 新增，
+  既不构成 Finding，也不能作为"与某 PR 冲突"的来源；③两个 PR 分支之间的 `merge-tree` **不是**合并结果——只要一侧内容
+  已在 master，分支间冲突在合并时并不存在（本轮 2721 与 master 的 `merge-tree` 干净，与 2727 分支才冲突）。
+- 反向适用：`git diff master refs/pr/<N>` 也不是"新增面"的干净视图（会把 master 后续他人的改动显示成 PR 的删除），
+  只用于单文件 blob/内容比对。
+
+`validated_at: 2026-11-22`、`validated_ref: #2727 head 5d25170b / master 1840db81 / content.py blob a9dce2b0`、
+`applies_to: oceanbase/powercontext 及同类"长期不 rebase 的 PR"`、
+`recheck_when: GitHub Files changed 基准改为 merge-base 之外的口径，或仓库改用 merge queue 强制 rebase`。
+
+<a id="exp-172"></a>
+
+## 「lineage 由累积改为链式」不必然加深证据遍历：先跑一次遍历再判破坏（2026-11-22 实测 oceanbase/powercontext #2752）
+
+- 背景：#2752 让 Topic Memory 的手动替换只链接上一条精确 Revision（原来把 `current.lineage.artifacts` 整体复制前进），
+  直觉结论是"链式会让证据解析多 N 层，超过 `EvidenceLimits.max_depth = 8` 就报错"，看起来是 P1。
+- 实测：同一探针（创建 topic + N 次 PUT 替换，再对 head 调 `EvidenceResolver.resolve`）在 base 与 head 上
+  **阈值相同**——N=7 通过、N=8 均抛 `EvidenceResolutionError: evidence_limit_exceeded`。原因是旧的"扁平"列表
+  每个元素本身也带自己的前序引用，遍历照样逐层递归；节点集合两版完全相同（16 个）。
+- 结论：判"改 lineage / 依赖图会不会破坏可达性"必须**实际跑一次限制内的遍历**，不能按"扁平 vs 链式"推断；
+  节点数相同、仅边数不同（旧版 O(n²) 边）才是最稳的观察量。
+- 探针形态：`TestClient` 建 scope + topic → 循环 PUT（带 `If-Match`）→ 关 client → `open_builtin_contexts`
+  对同一 sqlite 文件起 `EvidenceResolver(scope_id=…, sources=…, artifacts=…)`，用 `PYTHONPATH=<tree>/src` 切换实现。
+
+`validated_at: 2026-11-22`、`validated_ref: #2752 head 6e4c7f26 / base master 1840db81`、
+`applies_to: powercontext Topic Memory lineage 与 `builtin/evidence` 遍历`、
+`recheck_when: EvidenceLimits 的默认值变化、或 `_artifact_children` 改为不递归`。

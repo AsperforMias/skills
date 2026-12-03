@@ -4,7 +4,7 @@
 
 # PowerContext：存储、身份与迁移
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：本文件为导入的历史调查材料，各条目按 `review.md` §12 判定是否已确认仍适用；未确认的条目只作线索。
 
 <a id="r-pc13"></a>
 
@@ -264,7 +264,7 @@ R-PC68 覆盖的是「新增 operation」的消费方清单；**修改已有参�
   schema 若缺新加的字段即为漂移；再对照 `make dify-test` 是否在该 PR 的 suite 里被选中（`dify` suite）。
 - 实测：#2502 head `e455acfa` 给六个 `scope_id` 参数加 `pattern: '.*\S.*'`，Desktop 侧生成物与
   `compatibility.json` 都重算了（`contractSha256` `e0b4ef55…` 与 head openapi 复算一致），唯独 Dify
-  `contract.json` 未重建 ⇒ `dify-tools` + `CI result` 双红。同位已有 hidb4ai 的 P2 线程，按 R12 补证并上调为 P1。
+  `contract.json` 未重建 ⇒ `dify-tools` + `CI result` 双红。同位已有并发审查身份 `<辅账号>`（见经验 exp-032）的 P2 线程，按 R12 补证并上调为 P1。
 
 关键词：`validated_at: 2026-11-07`、`validated_ref: #2502 head e455acfa（run 42183080282 / job 127801965354）`、
 `toolchain: -`、`applies_to: 任何改动 `openapi/powercontext.yaml` 参数 schema 的 PR`、

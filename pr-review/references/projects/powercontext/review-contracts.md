@@ -4,7 +4,7 @@
 
 # PowerContext：审查、契约与公共行为
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时按 `review.md` §0.4 的优先级执行：已确认仍适用于当前 Base/Head 的项目规则优先，但不得降低协议的安全性、正确性和可验证性最低标准，也不得覆盖 §0.4 的底线；未经重新验证的历史条目不参与冲突裁决，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：本文件为导入的历史调查材料，各条目按 `review.md` §12 判定是否已确认仍适用；未确认的条目只作线索。
 
 <a id="r-pc01"></a>
 
@@ -62,7 +62,7 @@
 
 ## R-PC12. `CHANGES_REQUESTED` 是独立阻塞项；旁路主体随 ruleset 配置变化，须现查（2026-10-17 复核）
 
-标题中的"本仓无人可旁路"是 2026-10-09 的旧结论，已不成立：2026-10-12 起 ruleset 允许组织管理员旁路（见下文复核）。回答"某 PR 现在能 merge 吗"时，**必须把批准数与变更请求分开判**，且不能用"补一个 approval"推断变更请求会自动消失。
+回答"某 PR 现在能 merge 吗"时，**必须把批准数与变更请求分开判**，且不能用"补一个 approval"推断变更请求会自动消失。
 
 - **语义**（GitHub 文档《Approving a pull request with required reviews》原文）：`Request changes` 本身**不阻塞合并**，除非 ruleset / 经典分支保护配置了 `require a pull request`；一旦配置，且提出者具备 `admin`/`owner`/`write` 权限，则该 PR **"cannot be merged until the same collaborator submits another review approving"**。⇒ 解除条件是**同一人再次提交批准评审**；别人补 approval 无效，他本人只回 `COMMENTED` 也无效。本仓 ruleset `9930477` 含 `pull_request` 规则，满足前置条件。
 - **旁路主体的现状（2026-10-17 复核，已变更）**：ruleset `9930477` 的 `bypass_actors` **不再是空数组**，现为 `[{actor_type: "OrganizationAdmin", bypass_mode: "always", actor_id: null}]`，`updated_at: 2026-10-12T06:39:58+08:00` ⇒ **组织管理员可旁路**。2026-10-09 的旧结论"本仓无人可旁路"（当时 `bypass_actors: []`，`AlexStocks` 权限 admin、批准 1/1 仍 `blocked`）只对该日期前的配置成立，**不得再作为当前判据**。同时 `required_approving_review_count` 已由 1 上调为 **2**。
@@ -240,7 +240,7 @@
 - **机制**：`gh pr review <n> --approve --body-file <path>`。正文含反引号时**必须**先用 Write 落文件再 `--body-file`，
   否则 bash 命令替换会截损正文。提交后核对 `latestReviews` 里本人状态变 `APPROVED`、`reviewDecision` 由
   `REVIEW_REQUIRED` 变 `APPROVED`、`gh api .../pulls/<n>` 的 `mergeable_state` 由 `blocked` 变 `clean`
-  —— 本次 #2056 两处均转绿（`AlexStocks` + `hidb4ai` 两条 APPROVED 满足 ruleset 9930477 的
+  —— 本次 #2056 两处均转绿（并发审查身份 `<主账号>` + `<辅账号>`，见经验 exp-032，两条 APPROVED 满足 ruleset 9930477 的
   `required_approving_review_count: 2`）。
 
 关键词：`validated_at: 2026-10-23`、`validated_ref: 17754f89771f9e1a6e90c7b50b7ff0f20e7f2f3e`（PR #2056 Head）、
