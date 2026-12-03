@@ -66,11 +66,12 @@ def changed_files(since: str | None) -> list[str]:
         try:
             r = subprocess.run(cmd, capture_output=True, check=False)
         except OSError as exc:
-            print(f"WARN: git diff 失败（{cmd[-1]}）：{exc}", file=sys.stderr)
+            print(f"WARN: git 失败（{' '.join(cmd[5:])}）：{exc}", file=sys.stderr)
             failed = True
             continue
         if r.returncode != 0:
-            print(f"WARN: git diff 失败（{cmd[-1]}）：{r.stderr.strip()}", file=sys.stderr)
+            err = r.stderr.decode("utf-8", "replace").strip()
+            print(f"WARN: git 失败（{' '.join(cmd[5:])}）：{err}", file=sys.stderr)
             failed = True
             continue
         out.update(
