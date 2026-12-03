@@ -871,8 +871,8 @@ import 抄；生成器里 `del`/`next(iter(...))` 打到不存在的键会把 `S
   （doctor 报 `plugin_memory_protocol: unverified`，`SystemExit(1)`）。
 
 **判据与处理**
-1. 取 `repos/<REPO>/commits/master/check-runs?per_page=100`（必要时 page=2）拿 master 的 job 结论，而不是只看 PR 的 rollup。
-2. 对每个红色 job 再取 `actions/jobs/{id}/logs`，用 `grep -nE "not ok|FAIL |make: \*\*\*|FAILED "` 定位**具体 step 与用例**。
+1. 取 `repos/<OWNER>/<REPO>/commits/master/check-runs?per_page=100`（必要时 page=2）拿 master 的 job 结论，而不是只看 PR 的 rollup。
+2. 对每个红色 job 再取 `repos/<OWNER>/<REPO>/actions/jobs/[JOB_ID]/logs`，用 `grep -nE "not ok|FAIL |make: \*\*\*|FAILED "` 定位**具体 step 与用例**。
 3. 只有「同 step + 同用例」同时命中才算基线；仅 job 同名时写「该门禁在当前 master 与各 head 上均不稳定，本次不归因于 PR」，
    并把它记成验证缺口，不要写成「基线问题、不影响本 PR」。
 4. 反过来也成立：PR 越过了 master 红的那个 step，说明它红在别处，不能借 master 的红给 PR 免责。
