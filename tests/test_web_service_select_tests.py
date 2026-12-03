@@ -110,6 +110,29 @@ class SelectTestsTest(unittest.TestCase):
         )
         self.assertEqual(self.select(), "user_test")
 
+    def test_git_failure_names_the_command_and_its_message(self):
+        env = {
+            **os.environ,
+            "FSC_RS_ROOT": str(self.root),
+            "FSC_TEST_MAP": str(self.test_map),
+            "PYTHONUTF8": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        env.pop("FSC_CRATE", None)
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--since", "no-such-ref"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            check=False,
+        )
+        self.assertIn(
+            "WARN: git 失败（diff --name-only no-such-ref..HEAD -z）：fatal:", result.stderr
+        )
+        self.assertNotIn("b'", result.stderr)
+        self.assertEqual(result.stdout.strip(), "ALL (全量)")
+
 
 if __name__ == "__main__":
     unittest.main()
