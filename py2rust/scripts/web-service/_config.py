@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode
 
 
 def _need(name: str) -> str:
@@ -107,4 +108,26 @@ def postgres_uri(sqlalchemy_uri: str) -> str:
         return uri
     head, has_query, query = rest.partition("?")
     return f"{scheme}://{head}?{query}" if has_query else f"{scheme}://{head}"
+
+
+def asyncpg_engine_uri(sqlalchemy_uri: str) -> str:
+    """把 .env 中的数据库 URL 换成 create_async_engine 可用的 SQLAlchemy URL。
+
+    方言固定为 `postgresql+asyncpg`（SQLAlchemy 不认裸 `postgres://`）。asyncpg 方言
+    把查询参数原样作为 `asyncpg.connect` 的关键字参数，而 asyncpg 只有 `ssl`、没有
+    libpq 的 `sslmode`，所以 `sslmode` 改名为 `ssl`，其余参数保留。
+    """
+    scheme, sep, rest = sqlalchemy_uri.partition("://")
+    if not sep:
+        return sqlalchemy_uri
+    if scheme in ("postgres", "postgresql"):
+        scheme = "postgresql+asyncpg"
+    head, has_query, query = rest.partition("?")
+    if not has_query:
+        return f"{scheme}://{head}"
+    params = [
+        ("ssl" if key == "sslmode" else key, value)
+        for key, value in parse_qsl(query, keep_blank_values=True)
+    ]
+    return f"{scheme}://{head}?{urlencode(params)}"
 

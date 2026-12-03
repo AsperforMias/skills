@@ -25,7 +25,15 @@ import re
 import shutil
 import sys
 
-from _config import env_file, load_cases, parse_env_file, postgres_uri, py_ref, rs_root  # py_ref 只在 testclient 解析
+from _config import (  # py_ref 只在 testclient 解析
+    asyncpg_engine_uri,
+    env_file,
+    load_cases,
+    parse_env_file,
+    postgres_uri,
+    py_ref,
+    rs_root,
+)
 from datetime import datetime, timezone
 from parity_diff import apply_case_normalization, compare_headers, parse_raw
 from pathlib import Path
@@ -319,8 +327,7 @@ def cmd_testclient(args) -> int:
     build_app = load_hook(hook_spec)
 
     cfg = read_cfg()
-    uri = postgres_uri(cfg["DATABASE_URI"])
-    engine = create_async_engine(uri, pool_pre_ping=True)
+    engine = create_async_engine(asyncpg_engine_uri(cfg["DATABASE_URI"]), pool_pre_ping=True)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     result = build_app(factory, cfg)
     if not (isinstance(result, tuple) and len(result) == 3):
@@ -397,7 +404,8 @@ def cmd_testclient(args) -> int:
                     header_issues = compare_headers(
                         old_headers,
                         cur_headers,
-                        set(c.get("ignore_headers") or []),
+                        # 与 parity_diff 一致：响应头名按小写比较。
+                        {h.strip().lower() for h in (c.get("ignore_headers") or [])},
                     )
                     if old_json_err or cur_json_err:
                         body_issues = ["body: 声明 JSON 但无法解析"]
