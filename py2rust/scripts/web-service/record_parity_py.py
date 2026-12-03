@@ -52,12 +52,13 @@ def read_cfg() -> dict:
     return parse_env_file(env_file())
 
 
-def raw_from_response(status: int, headers, text: str) -> str:
-    """合成 curl -i 格式，供 parity_diff.parse_raw 消费（传输层头会被它忽略）。
+def raw_from_response(status: int, headers, body: bytes) -> bytes:
+    """合成 curl -i 格式的原始字节，供 parity_diff.parse_raw 消费（传输层头会被它忽略）。
 
     headers 接受 httpx.Headers（重复头逐行保留）或 dict / (k, v) 二元组序列；
     不要用 dict(r.headers) 收敛：重复响应头会被逗号拼接成单行，与 parity_diff
-    的逐条列表形状不一致。
+    的逐条列表形状不一致。body 传 `r.content`：`r.text` 会按字符集解码并替换
+    非法字节，录下的就不再是服务实际返回的内容。
     """
     items = (
         headers.multi_items() if hasattr(headers, "multi_items")
@@ -68,7 +69,7 @@ def raw_from_response(status: int, headers, text: str) -> str:
     for k, v in items:
         if k.lower() not in {"date", "server", "content-length", "connection", "keep-alive"}:
             lines.append(f"{k}: {v}")
-    return "\n".join(lines) + "\n\n" + text
+    return ("\n".join(lines) + "\n\n").encode("utf-8") + body
 
 
 def db_fingerprint() -> str | None:
@@ -379,17 +380,18 @@ def cmd_testclient(args) -> int:
                 if headers:
                     kwargs["headers"] = headers
                 r = client.request(c.get("method") or "GET", path, **kwargs)
-                raw = raw_from_response(r.status_code, r.headers, r.text)
-                write_text(out / f"{name}{SUFFIX}", raw)
-                files[name] = sha(raw.encode())
+                raw = raw_from_response(r.status_code, r.headers, r.content)
+                (out / f"{name}{SUFFIX}").write_bytes(raw)
+                files[name] = sha(raw)
 
                 status_issues = []
                 if expected is not None and r.status_code != expected:
                     status_issues.append(f"status: 期望 {expected}，实际 {r.status_code}")
                 base = RECORDINGS / f"{name}{SUFFIX}"
                 if base.is_file():
+                    # 两侧都按字节解析，非 JSON body 才能逐字节比较。
                     old_status, old_headers, old_body, old_json_err = parse_raw(
-                        base.read_text(encoding="utf-8", errors="replace")
+                        base.read_bytes()
                     )
                     _, cur_headers, cur_body, cur_json_err = parse_raw(raw)
                     if old_status != r.status_code:

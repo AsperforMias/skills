@@ -79,9 +79,10 @@ def write_json(path: Path, obj) -> None:
     write_text(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
 
 
-def raw_from_response(status: int, headers: dict, text: str) -> str:
+def raw_from_response(status: int, headers, text: str) -> str:
+    # multi_items() 逐行保留重复头（如多条 Set-Cookie）；httpx 的 items() 会把它们拼成一行。
     lines = [f"HTTP/1.1 {status} OK"]
-    for k, v in headers.items():
+    for k, v in headers.multi_items():
         if k.lower() not in {"date", "server", "content-length", "connection", "keep-alive"}:
             lines.append(f"{k}: {v}")
     return "\n".join(lines) + "\n\n" + text

@@ -14,6 +14,8 @@ from _config import load_cases
 IGNORED_HEADERS = {"date", "server", "content-length", "connection", "keep-alive"}
 # 有契约意义的响应头：至少覆盖文件下载与跳转。case 可用 ignore_headers 显式剔除。
 MEANINGFUL_HEADERS = {"content-type", "content-disposition", "location", "set-cookie"}
+# JSON 对象键集合相同、仅顺序不同时的差异文案；结论行据此给出 `ignore_key_order` 提示。
+KEY_ORDER_ISSUE = "键顺序不一致"
 
 
 def _parts(path: str) -> list[str]:
@@ -187,7 +189,7 @@ def diff(a, b, path="", check_key_order=True) -> list:
     if isinstance(a, dict):
         out = []
         if check_key_order and set(a) == set(b) and list(a) != list(b):
-            out.append(f"{path}: 键顺序不一致")
+            out.append(f"{path}: {KEY_ORDER_ISSUE}")
         for key in sorted(set(a) | set(b)):
             if key not in a or key not in b:
                 out.append(f"{path}.{key}: 只在一侧存在")
@@ -204,12 +206,30 @@ def diff(a, b, path="", check_key_order=True) -> list:
     return [] if a == b else [f"{path}: 值不一致"]
 
 
+def _joined_by_recorder(left, right) -> bool:
+    """A 侧（Python 侧或基线）只有一行、且等于 B 侧各行用 ", " 拼接的结果。
+
+    Python 侧录制可能经过 httpx 的 `headers.items()`（旧基线、golden 模板的早期
+    写法），重复头在那里已被拼成一行，原始分行信息丢失；这种差异来自录制方式，
+    不是服务行为。只放过 A 侧拼接：B 侧（Rust 侧或本次录制）由 curl -i 或
+    `multi_items()` 逐行记录，它把多条头合成一行是真实差异（浏览器不会按逗号
+    拆分 Set-Cookie）。
+    """
+    return bool(left) and bool(right) and len(left) == 1 and len(right) > 1 and (
+        left[0] == ", ".join(right)
+    )
+
+
 def compare_headers(a_headers: dict, b_headers: dict, ignored: set[str]) -> list:
-    """比较有意义响应头；值是列表（重复头逐条保留），逐条相等才算一致。"""
+    """比较有意义响应头；值是列表（重复头逐条保留），逐条相等才算一致。
+
+    a_headers 是 Python 侧或基线，b_headers 是 Rust 侧或本次录制；A 侧被录制方式
+    拼成一行的重复头按 `_joined_by_recorder` 视为一致。
+    """
     out = []
     for name in sorted(MEANINGFUL_HEADERS - ignored):
         left, right = a_headers.get(name), b_headers.get(name)
-        if left != right:
+        if left != right and not _joined_by_recorder(left, right):
             if name == "set-cookie":
                 # 会话凭据不能进报告（diff.md 会随证据提交）。
                 out.append("header set-cookie: 值不一致（不打印 cookie 值）")
@@ -240,6 +260,8 @@ def main() -> int:
     print("|---|---|---|---|---|")
     total_a = 0
     manual = 0
+    manual_key_order = 0
+    manual_array_order = 0
     for name in sorted((py_names | rs_names) - defined):
         print(f"| {name} | - | - | - | 有响应但缺少 case 定义 |")
         total_a += 1
@@ -256,12 +278,9 @@ def main() -> int:
         py_file = out / f"{name}.py.txt"
         rs_file = out / f"{name}.rs.txt"
         case = cases.get(name, {})
-        a_status, a_headers, a_body, a_json_err = parse_raw(
-            py_file.read_text(encoding="utf-8", errors="replace")
-        )
-        b_status, b_headers, b_body, b_json_err = parse_raw(
-            rs_file.read_text(encoding="utf-8", errors="replace")
-        )
+        # 按字节读：非 JSON body 要按原始字节比较，解码替换会把不同的非法字节都变成 U+FFFD。
+        a_status, a_headers, a_body, a_json_err = parse_raw(py_file.read_bytes())
+        b_status, b_headers, b_body, b_json_err = parse_raw(rs_file.read_bytes())
         apply_case_normalization(a_body, case)
         apply_case_normalization(b_body, case)
 
@@ -298,14 +317,26 @@ def main() -> int:
             total_a += 1
         elif issues:
             manual += 1
+            if any(issue.endswith(KEY_ORDER_ISSUE) for issue in body_issues):
+                manual_key_order += 1
+            if any(not issue.endswith(KEY_ORDER_ISSUE) for issue in body_issues):
+                manual_array_order += 1
         print(f"| {name} | {a_status} | {b_status} | {len(issues)} | {verdict} |")
         for issue in issues[:20]:
             print(f"  - {issue}")
 
-    tail = "" if manual == 0 else (
-        f"；另有 {manual} 个 case 仅有数组顺序差异（未计 A）——"
-        "须确认该数组契约上无序并登记 `unordered_arrays`，否则就是漏判"
-    )
+    tail = ""
+    if manual_array_order:
+        tail += (
+            f"；另有 {manual_array_order} 个 case 含数组顺序差异（未计 A）——"
+            "须确认该数组契约上无序并登记 `unordered_arrays` / `unordered_rows`，否则就是漏判"
+        )
+    if manual_key_order:
+        tail += (
+            f"；另有 {manual_key_order} 个 case 含 JSON 键顺序差异（未计 A）——"
+            "键顺序默认属于契约，先按 DTO 字段声明序修 Rust 侧；"
+            "确认调用方不依赖键顺序时才登记 `ignore_key_order`"
+        )
     if total_a:
         concl = "存在 A 类差异，见 roadmap 差异表"
     elif manual:
