@@ -13,7 +13,7 @@
 
 任何 checkout、Diff、Lint、测试或评论之前，先固定仓库身份并检查 `state`、`isDraft`；通过状态门禁后才获取 required checks：
 
-**命令占位符约定（适用于本协议全部命令）**：`<OWNER>`、`<REPO>`、`<BRANCH>`、`[PR_NO]`、`[SHA]` 等占位符必须在执行前人工填写。**不要使用 `{owner}`、`{repo}`、`{branch}` 这类花括号小写占位符**：`gh api` 会用当前目录的仓库或 `GH_REPO` 自动替换这三个字面量，占位未填时命令不会失败，而是静默指向另一个仓库。
+**命令占位符约定（适用于本协议全部命令）**：`<OWNER>`、`<REPO>`、`<BRANCH>`、`[PR_NO]`、`[SHA]` 等占位符必须在执行前人工填写；`[baseRefName]` 这类方括号字段名取本轮快照中同名字段的值。**不要使用 `{owner}`、`{repo}`、`{branch}` 这类花括号小写占位符**：`gh api` 会用当前目录的仓库或 `GH_REPO` 自动替换这三个字面量，占位未填时命令不会失败，而是静默指向另一个仓库。
 
 ```bash
 gh repo view <OWNER>/<REPO> --json id,nameWithOwner,url
@@ -43,7 +43,7 @@ gh pr checks [PR_NO] -R <OWNER>/<REPO> --required --json name,state,bucket,link,
 | merge-base、文件数或 Diff 内容变化 | 重新获取并对账完整 Diff，复核受影响范围与评论位置 | 未受变化影响且已经核实的证据 |
 | 仅 Base tip 变化 | 核对 merge-base、文件数及 Diff 是否变化；检查 Base 增量是否影响调用链、依赖、配置和支持场景；刷新 merge result、对应 checks 与适用规则 | Head 源码证据可按影响范围复用；旧 Base 对照和旧 merge result 的结果不得自动作为当前证据 |
 
-`baseRefOid` 是 PR 字段记录的 Base 快照值，**不是目标分支当前 tip**：分支前进后该字段不自动刷新，同一时刻不同 PR 可能返回不同的落后值（实测见 exp-039）。需要目标分支当前 tip 时用 `git ls-remote` 或 `gh api repos/<OWNER>/<REPO>/git/ref/heads/<branch>` 另行取证。分支 tip 前进时 PR 的 `baseRefOid` 与 PR Diff 可能都不变，因此不自动触发全量源码重审；但仍可能改变合并行为。Base 对照证据必须标明使用的是目标分支当前 tip、`baseRefOid` 还是 merge-base 及其 OID，三者不能互相冒充。Base 或目标分支变化后，只有证明相关前提未变才能复用旧对照；无法证明时补充受影响验证或记录缺口。
+`baseRefOid` 是 PR 字段记录的 Base 快照值，**不是目标分支当前 tip**：分支前进后该字段不自动刷新，同一时刻不同 PR 可能返回不同的落后值（实测见 exp-039）。需要目标分支当前 tip 时用 `git ls-remote` 或 `gh api repos/<OWNER>/<REPO>/git/ref/heads/<BRANCH>` 另行取证。分支 tip 前进时 PR 的 `baseRefOid` 与 PR Diff 可能都不变，因此不自动触发全量源码重审；但仍可能改变合并行为。Base 对照证据必须标明使用的是目标分支当前 tip、`baseRefOid` 还是 merge-base 及其 OID，三者不能互相冒充。Base 或目标分支变化后，只有证明相关前提未变才能复用旧对照；无法证明时补充受影响验证或记录缺口。
 
 哈希类字段无法读取时记录具体缺口，不阻止源码审查；未启用 merge queue 等不适用字段无需作为缺口。required checks 的空结果按 §9 解释。
 
