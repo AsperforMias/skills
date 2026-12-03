@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 
@@ -70,9 +71,9 @@ def load_cases() -> dict[str, dict]:
 def parse_env_file(path) -> dict:
     """统一的 .env 解析：支持 `export KEY=v`、成对引号、行内注释。
 
-    此前 record_parity_py / schema_lint / golden_export_template 各拷贝一份
-    简化解析：`export KEY=v` 被解析成键 `export KEY`，`KEY="x" # note` 被解析成
-    `x" # note`。三处现在都改用本函数，行为只有一份。
+    以引号开头的值取到同种闭合引号为止，其后只允许空白或 `#` 注释；无引号的值
+    在第一个「空白 + `#`」处截断（空格或 TAB 均可）。闭合引号后跟其他文字时按原样
+    保留整个值，不猜测意图。
     """
     cfg: dict = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
@@ -83,16 +84,20 @@ def parse_env_file(path) -> dict:
         key = key.strip()
         if key.startswith("export "):
             key = key[len("export "):].strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("\'", '"'):
-            value = value[1:-1]
-        else:
-            # 行内注释：引号外以 ` # ` 起头的部分丢弃。
-            hash_pos = value.find(" #")
-            if hash_pos != -1:
-                value = value[:hash_pos].rstrip()
-        cfg[key] = value
+        cfg[key] = _env_value(value.strip())
     return cfg
+
+
+def _env_value(value: str) -> str:
+    if value[:1] in ("'", '"'):
+        end = value.find(value[0], 1)
+        if end != -1:
+            rest = value[end + 1:].strip()
+            if not rest or rest.startswith("#"):
+                return value[1:end]
+        return value
+    comment = re.search(r"\s#", value)
+    return value[: comment.start()].rstrip() if comment else value
 
 
 def postgres_uri(sqlalchemy_uri: str) -> str:
