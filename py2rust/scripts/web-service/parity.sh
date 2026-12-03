@@ -14,9 +14,10 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PY=${FSC_PYTHON:-python3}
-# 路径统一从一处导出：项目根优先取 FSC_RS_ROOT（与 record_parity_py / preflight 等
-# Python 工具一致），脚本父目录只作未设时的兜底。混用两套基准会让请求跑完、到 diff 才报错。
+# 路径统一从一处导出：项目根优先取 FSC_RS_ROOT，脚本父目录只作未设时的兜底；解析结果
+# 导出给本脚本调用的 Python 工具（check / fingerprint / diff），各步骤用同一个项目根。
 RS_ROOT="${FSC_RS_ROOT:-$ROOT}"
+export FSC_RS_ROOT="$RS_ROOT"
 CASES="${FSC_CASES_DIR:-$RS_ROOT/${FSC_CRATE:-crates/app}/tests/parity/cases}"
 OUT="$ROOT/output/parity/$(date +%Y%m%d-%H%M%S)"
 PY_BASE=${FSC_PY_BASE:-"http://127.0.0.1:8000"}
@@ -68,9 +69,7 @@ echo "  Rust   $RS_BASE/health -> 200"
 
 mkdir -p "$OUT"
 # 契约指纹随 run 落盘：record --from-run 用它确认来源响应与当前 case 定义一致。
-# 指纹只依赖 cases 目录；未设 FSC_RS_ROOT 时用本脚本的项目根兜底，避免无谓报错。
-FSC_RS_ROOT="${FSC_RS_ROOT:-$ROOT}" \
-  "$PY" "$ROOT/scripts/record_parity_py.py" fingerprint > "$OUT/run.json"
+"$PY" "$ROOT/scripts/record_parity_py.py" fingerprint > "$OUT/run.json"
 if [ "$REPLAY" = "1" ]; then
   # 只复制 manifest 列出的条目（基线目录可能残留历史文件，不能全量 glob）。
   "$PY" - "$RECORDED" "$OUT" <<'COPY'

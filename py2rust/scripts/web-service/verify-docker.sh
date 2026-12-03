@@ -20,11 +20,16 @@ ACTION="${1:-test}"
 ROOT_POSIX=$(cd "$(dirname "$0")" && pwd)
 PY=${FSC_PYTHON:-python3}
 ENV_FILE=${FSC_ENV_FILE:?请设置 FSC_ENV_FILE 指向 Python 项目的 .env}
-# 相对路径以 `-v app.env:/tmp/app.env` 传给 docker 会被当成命名卷；先转绝对路径。
+# 相对路径以 `-v app.env:/tmp/app.env` 传给 docker 会被当成命名卷；统一转成绝对路径，
+# 与下方项目路径同样经 `pwd -W` 得到 docker 认识的 Windows 形式。`C:\...` 先换成正斜杠。
 case "$ENV_FILE" in
-  /*) ;;
-  *) ENV_FILE="$(cd "$(dirname "$ENV_FILE")" && pwd)/$(basename "$ENV_FILE")" ;;
+  [A-Za-z]:\\*) ENV_FILE=${ENV_FILE//\\//} ;;
 esac
+if [ ! -f "$ENV_FILE" ]; then
+  echo "ERROR: FSC_ENV_FILE 不存在: $ENV_FILE" >&2
+  exit 1
+fi
+ENV_FILE="$(cd "$(dirname "$ENV_FILE")" && { pwd -W 2>/dev/null || pwd; })/$(basename "$ENV_FILE")"
 IMAGE=${FSC_DOCKER_IMAGE:?请设置 FSC_DOCKER_IMAGE，参见 assets/config.example.env}
 TARGET=${FSC_RUST_TARGET:-x86_64-unknown-linux-musl}
 PACKAGE=${FSC_PACKAGE:-app}
@@ -47,8 +52,10 @@ fi
 # 可选构建前钩子：某些环境需要额外清理，由使用者显式设置（默认不做任何删除）。
 if [ -n "${FSC_PRE_BUILD_HOOK:-}" ]; then
   echo ">>> 执行 FSC_PRE_BUILD_HOOK"
-  if ! eval "$FSC_PRE_BUILD_HOOK"; then
-    echo "ERROR: FSC_PRE_BUILD_HOOK 退出码 $?，中止构建（输出如上，不吞错）。" >&2
+  hook_rc=0
+  eval "$FSC_PRE_BUILD_HOOK" || hook_rc=$?
+  if [ "$hook_rc" != 0 ]; then
+    echo "ERROR: FSC_PRE_BUILD_HOOK 退出码 $hook_rc，中止构建（输出如上，不吞错）。" >&2
     exit 1
   fi
 fi
@@ -110,7 +117,8 @@ case "$ACTION" in
   fmt-apply) INNER='cargo fmt --all' ;;
   serve)
     PORT=${FSC_PORT:-18080}
-    INNER='FSC_BIND=0.0.0.0:'"$PORT"' cargo run --target '"$TARGET"' -p '"$PACKAGE"' --bin '"$PACKAGE"
+    BIND=${FSC_BIND:-0.0.0.0:$PORT}
+    INNER="FSC_BIND=$(printf '%q' "$BIND")"' cargo run --target '"$TARGET"' -p '"$PACKAGE"' --bin '"$PACKAGE"
     PORT_ARGS=(-p "127.0.0.1:$PORT:$PORT")
     ;;
   *) echo "用法: bash scripts/verify-docker.sh [verify|test|test-changed|check|clippy|fmt|fmt-apply|serve]" >&2; exit 2 ;;

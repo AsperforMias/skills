@@ -4,7 +4,7 @@
 
 # 工具链说明
 
-这些脚本服务 [Web 服务迁移专档](../../references/web-service/index.md)，只在 FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移中选用。它们按目标项目根下的 `scripts/` 布局编写：`parity.sh` 用自身上一级目录作为项目根，并调用同目录的 `_config.py`、`record_parity_py.py`。请把本目录内容复制到目标项目的 `scripts/`，并从目标项目根执行下列命令；在本技能目录内直接运行会把技能目录误当成项目根。
+这些脚本服务 [Web 服务迁移专档](../../references/web-service/index.md)，只在 FastAPI / SQLAlchemy → axum / sqlx 的逐接口迁移中选用。它们按目标项目根下的 `scripts/` 布局编写：`parity.sh` 按 `FSC_RS_ROOT` 定位 case 与冻结基线（未设时取自身上一级目录），把原始响应写到自身上一级目录的 `output/parity/`，并调用同目录的 `_config.py`、`record_parity_py.py`、`parity_diff.py`。请把本目录内容复制到目标项目的 `scripts/`，并从目标项目根执行下列命令；在本技能目录内直接运行会把技能目录误当成项目根。
 
 许可：本目录脚本与 `assets/web-service/` 的模板按 `Apache-2.0 AND MIT` 分发，每个文件自带 `SPDX-License-Identifier: Apache-2.0 AND MIT` 头；把文件复制进目标项目时保留该头。MIT 文本见 `py2rust/licenses/MIT-py2rs-migration-expert.txt`，来源与改编说明见 `../../references/web-service/provenance.md`。
 
@@ -29,13 +29,13 @@
 | `FSC_CARGO_REGISTRY_VOLUME` / `FSC_CARGO_GIT_VOLUME` | 否 | cargo 下载缓存卷，挂到 `CARGO_HOME` 下的 `registry` / `git`，默认 `rs-mig-cargo-registry` / `rs-mig-cargo-git` |
 | `FSC_RUSTUP_VOLUME` | 否 | 设置后才把该卷挂到 `RUSTUP_HOME`；卷会固定首次填充时的工具链，换镜像版本时换卷 |
 | `FSC_TEST_MAP` | 否 | 域 → 测试套映射 JSON，供 `select_tests.py` 使用 |
-| `FSC_MAX_LINES` / `FSC_EXEMPT` | 否 | 结构检查的行数上限 / 已登记豁免 |
+| `FSC_MAX_LINES` / `FSC_EXEMPT` | 否 | 结构检查的行数上限 / 已登记豁免（相对 `src` 的路径，空格分隔；路径含空格时改用换行分隔） |
 | `FSC_MIN_FREE_GB` | 否 | 构建前磁盘水位守卫（默认 25GB，设 `0` 关闭） |
 | `FSC_DISK_ROOT` | 否 | 磁盘水位检查的挂载点，默认 `FSC_RS_ROOT`（`verify-docker.sh`） |
 | `FSC_SINCE` | 否 | `test-changed` 的 diff 基线 ref（`verify-docker.sh`） |
 | `FSC_SKIP_CHECK` | 否 | `parity.sh --replay` 设为 `1` 时跳过 `record_parity_py.py check` 预检 |
 | `FSC_RECORDED_DIR` | 否 | 冻结基线 recordings 目录，默认 `<FSC_RS_ROOT>/output/parity/recordings` |
-| `FSC_BIND` | 否 | `serve` 时容器内应用绑定的地址:端口，默认 `0.0.0.0:<FSC_PORT>`；宿主侧端口发布已固定绑 `127.0.0.1`，仅本机回环可达 |
+| `FSC_BIND` | 否 | `serve` 时容器内应用绑定的地址:端口，默认 `0.0.0.0:<FSC_PORT>`；端口须与 `FSC_PORT` 一致，宿主侧发布固定为 `127.0.0.1:<FSC_PORT>`，仅本机回环可达 |
 | `FSC_TARGET_TEST_SECONDS` / `FSC_TARGET_SERVE_SECONDS` | 否 | 轮次台账的节奏判据，默认 70 / 20 秒 |
 | `FSC_PGMQ_WORKER` / `FSC_OSS_BASE_URL` | 否 | 被测应用自身读取的项目级配置（经 `.env` 传入容器/应用），仓库脚本不读取；默认关闭，凭据走环境变量 |
 
