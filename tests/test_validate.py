@@ -86,6 +86,71 @@ class PackageValidationTests(unittest.TestCase):
         self.write_skill('<a id="r-pc45"></a>\n\nFirst\n\n<a id="r-pc45"></a>\n\nSecond\n')
         self.assertTrue(any("duplicate anchor" in error for error in validate(self.root)))
 
+    def test_anchor_documented_in_code_is_not_an_anchor(self):
+        for example in (
+            'Write `<a id="exp-999"></a>` before the entry.\n',
+            '```html\n<a id="exp-999"></a>\n```\n',
+            '    <a id="exp-999"></a>\n',
+        ):
+            with self.subTest(example=example):
+                (self.skill / "references/details.md").write_text(
+                    "# Details\n\n" + example, encoding="utf-8"
+                )
+                self.write_skill("Read [entry](references/details.md#exp-999).\n")
+                self.assertTrue(
+                    any("missing explicit anchor" in error for error in validate(self.root))
+                )
+
+    def test_anchor_in_prose_is_found_in_any_container(self):
+        for anchor in (
+            '<a id="exp-999"></a>\n',
+            'Entry <a id="exp-999"></a> text.\n',
+            '> <a id="exp-999"></a>\n',
+            '- item <a id="exp-999"></a>\n',
+        ):
+            with self.subTest(anchor=anchor):
+                (self.skill / "references/details.md").write_text(
+                    "# Details\n\n" + anchor, encoding="utf-8"
+                )
+                self.write_skill("Read [entry](references/details.md#exp-999).\n")
+                self.assertEqual([], validate(self.root))
+
+    def test_anchor_example_in_inline_code_is_not_a_duplicate(self):
+        self.write_skill('<a id="r-pc45"></a>\n\nAnchors look like `<a id="r-pc45"></a>`.\n')
+        self.assertEqual([], validate(self.root))
+
+    def test_fences_in_nested_containers_are_closed(self):
+        for body in (
+            "> > ```\n> > code\n> > ```\n",
+            ">> ```\n>> code\n>> ```\n",
+            "> - ```\n>   code\n>   ```\n",
+            "- item\n\n  ~~~~\n  ```\n  ~~~~\n",
+        ):
+            with self.subTest(body=body):
+                self.write_skill(body)
+                self.assertEqual([], validate(self.root))
+
+    def test_fence_closed_only_by_its_own_marker(self):
+        for body in (
+            "````text\nexample\n```\n",
+            "~~~text\nexample\n```\n",
+            "> ```text\n> example\n",
+            "```",
+        ):
+            with self.subTest(body=body):
+                self.write_skill(body)
+                self.assertTrue(any("fence" in error for error in validate(self.root)))
+
+    def test_tab_in_fenced_code_is_allowed(self):
+        self.write_skill("```go\nfunc f() {\n\treturn\n}\n```\n")
+        self.assertEqual([], validate(self.root))
+
+    def test_tab_outside_fenced_code_is_reported(self):
+        for body in ("Path C:\temp here.\n", "Path `C:\temp` here.\n"):
+            with self.subTest(body=body):
+                self.write_skill(body)
+                self.assertTrue(any("literal TAB" in error for error in validate(self.root)))
+
     def test_wrong_rule_anchor_is_reported(self):
         self.write_skill("Read [rule](references/details.md#r-pc45-02).\n")
         self.assertTrue(any("missing explicit anchor" in error for error in validate(self.root)))
