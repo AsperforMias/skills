@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Freeze and check a parity baseline the way `parity.sh --replay` does, without FSC_PY_REF."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -9,13 +10,59 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / "py2rust"
-    / "scripts"
-    / "web-service"
-    / "record_parity_py.py"
-)
+SCRIPTS = Path(__file__).resolve().parents[1] / "py2rust" / "scripts" / "web-service"
+SCRIPT = SCRIPTS / "record_parity_py.py"
+
+# Stand-ins for FastAPI and SQLAlchemy: `testclient` imports both, and the fakes record the
+# engine URL and answer every request with a fixed response, so no database is needed.
+FAKE_MODULES = {
+    "fastapi/__init__.py": "",
+    "fastapi/testclient.py": """
+class _Response:
+    status_code = 200
+    headers = [
+        ("content-type", "application/json"),
+        ("content-disposition", "attachment; filename=new.txt"),
+    ]
+    text = "{}"
+
+
+class TestClient:
+    def __init__(self, app, raise_server_exceptions=False):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def request(self, method, path, **kwargs):
+        return _Response()
+""",
+    "sqlalchemy/__init__.py": "",
+    "sqlalchemy/ext/__init__.py": "",
+    "sqlalchemy/ext/asyncio.py": """
+import os
+from pathlib import Path
+
+
+def create_async_engine(url, **kwargs):
+    Path(os.environ["FAKE_ENGINE_URL_FILE"]).write_text(url, encoding="utf-8")
+    return object()
+
+
+def async_sessionmaker(engine, **kwargs):
+    return None
+""",
+}
+
+
+def load_config_module():
+    spec = importlib.util.spec_from_file_location("ws_config", SCRIPTS / "_config.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class RecordParityWithoutPythonSideTest(unittest.TestCase):
@@ -63,6 +110,87 @@ class RecordParityWithoutPythonSideTest(unittest.TestCase):
             check = self.run_script(root, "check")
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
             self.assertIn("OK 基线有效", check.stdout)
+
+
+class AsyncpgEngineUriTest(unittest.TestCase):
+    def test_engine_url_keeps_the_asyncpg_dialect(self):
+        engine_uri = load_config_module().asyncpg_engine_uri
+        for given, expected in (
+            ("postgresql+asyncpg://u:p@h:5432/db", "postgresql+asyncpg://u:p@h:5432/db"),
+            ("postgres://u:p@h/db", "postgresql+asyncpg://u:p@h/db"),
+            ("postgresql://u:p@h/db", "postgresql+asyncpg://u:p@h/db"),
+            (
+                "postgresql+asyncpg://u:p@h/db?sslmode=require&application_name=x",
+                "postgresql+asyncpg://u:p@h/db?ssl=require&application_name=x",
+            ),
+            ("not a url", "not a url"),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(expected, engine_uri(given))
+
+
+class TestclientTest(unittest.TestCase):
+    def test_engine_url_and_ignored_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for relative, text in FAKE_MODULES.items():
+                (tmp / "fake" / relative).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / "fake" / relative).write_text(text, encoding="utf-8")
+            (tmp / "py").mkdir()
+            (tmp / "app.env").write_text(
+                "DATABASE_URI=postgresql+asyncpg://u:p@h/db?sslmode=require\n", encoding="utf-8"
+            )
+            (tmp / "hook.py").write_text(
+                "def build_app(factory, cfg):\n    return object(), ['r'], []\n", encoding="utf-8"
+            )
+            root = tmp / "rs"
+            cases = root / "crates" / "app" / "tests" / "parity" / "cases"
+            cases.mkdir(parents=True)
+            (cases / "c1.json").write_text(
+                json.dumps(
+                    {
+                        "name": "c1",
+                        "path": "/x",
+                        "expected_status": 200,
+                        "ignore_headers": ["Content-Disposition"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            recordings = root / "output" / "parity" / "recordings"
+            recordings.mkdir(parents=True)
+            (recordings / "c1.py.txt").write_text(
+                "HTTP/1.1 200 OK\ncontent-type: application/json\n"
+                "content-disposition: attachment; filename=old.txt\n\n{}",
+                encoding="utf-8",
+            )
+            url_file = tmp / "engine-url.txt"
+            env = {
+                **os.environ,
+                "FSC_RS_ROOT": str(root),
+                "FSC_PY_REF": str(tmp / "py"),
+                "FSC_ENV_FILE": str(tmp / "app.env"),
+                "FSC_TESTCLIENT_HOOK": str(tmp / "hook.py"),
+                "FAKE_ENGINE_URL_FILE": str(url_file),
+                "PYTHONPATH": str(tmp / "fake"),
+                "PYTHONUTF8": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+            for name in ("FSC_CRATE", "FSC_CASES_DIR"):
+                env.pop(name, None)
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "testclient"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                "postgresql+asyncpg://u:p@h/db?ssl=require", url_file.read_text("utf-8")
+            )
+            self.assertIn("一致 1 / 契约差异 0", result.stdout)
 
 
 if __name__ == "__main__":
