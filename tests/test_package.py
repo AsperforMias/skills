@@ -140,6 +140,30 @@ class DistributionTests(unittest.TestCase):
             sorted(path.name for path in output.iterdir()),
         )
 
+    def test_publishing_never_writes_through_existing_entries(self):
+        output = self.make_output("dist")
+        output.mkdir()
+        victim = self.make_output("victim.txt")
+        victim.write_text("keep\n", encoding="utf-8")
+        planted = output / ".example-skill.zip.partial"
+        planted.write_text("unrelated\n", encoding="utf-8")
+        link = output / ".SHA256SUMS.partial"
+        try:
+            link.symlink_to(victim)
+        except (OSError, NotImplementedError):
+            link = None  # Windows without symlink privilege: the planted file still applies.
+        archives = build_packages(self.root, output)
+        self.assertEqual("unrelated\n", planted.read_text(encoding="utf-8"))
+        self.assertEqual("keep\n", victim.read_text(encoding="utf-8"))
+        if link is not None:
+            self.assertTrue(link.is_symlink())
+        self.assertTrue(zipfile.is_zipfile(archives[0]))
+        leftovers = [p.name for p in output.iterdir() if p.name.endswith(".partial")]
+        self.assertEqual(
+            sorted(leftovers),
+            sorted([".example-skill.zip.partial"] + ([".SHA256SUMS.partial"] if link else [])),
+        )
+
     def test_repository_root_and_its_parents_are_refused_as_output(self):
         # Each case runs on a copy nested in its own sandbox, so a regression that deletes
         # the output can only reach the sandbox, never the shared temporary directory.

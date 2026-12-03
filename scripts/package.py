@@ -116,9 +116,19 @@ def build_packages(root, output):
         output.mkdir(parents=True, exist_ok=True)
         for staged in [*archives, Path(build_temp) / "SHA256SUMS"]:
             target = output / staged.name
-            partial = output / f".{staged.name}.partial"
-            shutil.copyfile(staged, partial)
-            os.replace(partial, target)
+            partial = output / f".{staged.name}.{os.urandom(8).hex()}.partial"
+            # O_EXCL never opens an existing entry, so no symlink or unrelated file is written
+            # through; 0o666 keeps the umask-derived mode a plain copy would get. O_BINARY
+            # stops the Windows C runtime from rewriting newlines in the archive bytes.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            descriptor = os.open(partial, flags, 0o666)
+            try:
+                with os.fdopen(descriptor, "wb") as out, open(staged, "rb") as source:
+                    shutil.copyfileobj(source, out)
+                os.replace(partial, target)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
     return [output / archive.name for archive in archives]
 
 
