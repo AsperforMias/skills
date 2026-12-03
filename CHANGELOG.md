@@ -8,7 +8,7 @@
 
 ## v0.2.1 - 2026-12-02
 
-- `pr-review` protocol and experience reconciliation (#64–#66): §01 preflight and §02 diff now share the same `baseRefOid` snapshot semantics, the probe-review advice and retired rule `R-PC42` are removed, the license gate points at `R17`, and the missing §12 first lines are added with stacked-PR wording unified across the protocol. In the experience library, `exp-152`'s 16 sub-entries are split into indexed `exp-160`–`exp-174`, escape corruption (backslash paths, `replaceAll`) and an unbalanced backtick are repaired, machine paths and account names are parameterized, `exp-141`'s invalidation of `R-PC09`'s archive path is recorded, `exp-028` is aligned with `R03` and `exp-039`, and `exp-035`/`R-PC12` titles and index lines are corrected.
+- `pr-review` protocol and experience reconciliation (#64–#66): §01 preflight and §02 diff now share the same `baseRefOid` snapshot semantics, the probe-review advice and retired rule `R-PC42` are removed, the license gate points at `R17`, and the missing §12 first lines are added with stacked-PR wording unified across the protocol. In the experience library, `exp-152`'s 16 sub-entries become indexed `exp-160`–`exp-174`, with the one duplicating `exp-103` dropped, escape corruption (backslash paths, `replaceAll`) and an unbalanced backtick are repaired, machine paths and account names are parameterized, `exp-141`'s invalidation of `R-PC09`'s archive path is recorded, `exp-028` is aligned with `R03` and `exp-039`, and `exp-035`/`R-PC12` titles and index lines are corrected.
 
 - `pr-review` placeholders and diff fallback (#65): gh-api-substitutable `{owner}/{repo}/{branch}` placeholders become `<OWNER>/<REPO>` with the convention documented, and the diff fallback (hooks, submodules, credential helper) is isolated with an explicit auth note.
 
@@ -26,7 +26,7 @@ Released as `v0.2.1` from `main`; this does not imply real-task acceptance.
 
 - Extend `pr-review` §5 item 2 with schema and data-migration checks: the destructive-DDL surface (dropped or renamed columns and tables, type narrowing, not-null backfills), whether rollout order permits a two-phase expansion with old and new code, whether the migration can roll back or is explicitly marked irreversible, and long-transaction, lock and timeout risk. The gap was signaled by a local expert package's data-migration reviewer; that source declares no license and was used as a signal only.
 
-- Require the `task-issue` readiness checklist to see duplicate-submission/uniqueness-constraint cases and, when the task touches an authorization surface, privilege-escalation samples in every acceptance matrix. The gap was identified by comparing a local expert's seven-category test-case design; that source declares no license and was used as a signal only.
+- Add `task-issue` template rows `A-11` (duplicate submission / uniqueness constraint, required when the task writes data or relies on a uniqueness constraint) and `A-12` (privilege-escalation samples, required when the task touches an authorization surface), and make the readiness checklist, planning and verification check them. The gap was identified by comparing a local expert's seven-category test-case design; that source declares no license and was used as a signal only.
 
 Released as `v0.2.0` from `main`; this does not imply real-task acceptance.
 
@@ -81,6 +81,8 @@ Released as `v0.1.2` from `main`; this does not imply real-task acceptance.
 - Add offline validation, regression tests and Linux/Windows CI configuration.
 - Complete bilingual community documentation, unofficial Chinese license translation and package notices.
 
+Released as `v0.1.1` from `main`; this does not imply real-task acceptance.
+
 ## v0.1.0 - 2026-11-27
 
 - Import the maintainer-provided requirement / task-handoff, Python-to-Rust migration and pull-request review workflows as the first three skills (`task-issue-harness`, `py2rust`, `pr-review`) with bilingual project documentation (#1).
@@ -88,5 +90,3 @@ Released as `v0.1.2` from `main`; this does not imply real-task acceptance.
 - Align the implementation replay step with the baseline capture rule (#3).
 
 Released as the `v0.1.0` tag from `main`; this does not imply real-task acceptance.
-
-Released as `v0.1.1` from `main`; this does not imply real-task acceptance.

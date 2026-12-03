@@ -3,7 +3,7 @@
 
 # 平台、工具与环境
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：本文件为导入的历史调查材料，各条目按 `review.md` §12 判定是否已确认仍适用；未确认的条目只作线索。
 
 <a id="exp-019"></a>
 
@@ -478,27 +478,6 @@ Windows 上给 Python subprocess 相关新用例判红/判绿前，先分清「�
 `recheck_when: 本机 PATH 里的 bash 改为 Git Bash，或测试改用 subprocess 之外的方式传参`。
 
 
-<a id="exp-160"></a>
-
-## `git ls-files` 类门禁在 partial clone 上的取证做法：`git archive` + `git init && git add -A`（2026-11-18 实测 oceanbase/powercontext #2704 / #2703）
-
-- 现象：共享裸克隆是 `--filter=blob:none`。`git clone --shared <bare>` 之后再 checkout 会成片
-  `error: unable to read sha1 file of ...` / `invalid object ...`（promisor 元数据没有跟着 blob 一起过来），
-  但 `git archive` 会经 origin 惰性补齐 blob，因此 archive 出来的树是完整的。
-- 做法：`git --git-dir=<bare> -c core.autocrlf=false -c core.eol=lf archive refs/pr/<N> | tar -x -C <mirror>/source/head`
-  → 在 `<mirror>/source/head` 里 `git init -q . && git add -A`（`.gitignore` 自动生效）→ 需要 `git ls-files`
-  的门禁（`scripts/generate_integration_lifecycle.py --check`、`package_extras`、`uncommitted` 判据）即可直接跑。
-  这一步只在镜像内造索引，不碰主证据副本的 refs，符合 `R04`。
-- `git add -A` 打印的 `LF will be replaced by CRLF` 只是 `core.autocrlf=true` 的提示，工作树仍是 archive 的 LF，
-  `render()/read_text()` 对比因此不会假红。
-- `deploy/observability/*` 的 9 个符号链接在 Windows 上必然 `Operation not permitted`，archive 退出码可能是 2，
-  文件数仍完整；判完整性看 `find <mirror> -type f | wc -l` 与 `git add -A` 后的索引条数，不看 tar 退出码。
-
-`validated_at: 2026-11-18`、`validated_ref: oceanbase/powercontext #2704 head c05dfc72、#2703 head 578b1184`、
-`toolchain: Git Bash / git 2.x / Windows`、
-`applies_to: 需要 `git ls-files` 或工作树完整性的门禁脚本，在 partial clone 镜像里执行时`、
-`recheck_when: 裸克隆改为完整克隆、或门禁脚本改用非 Git 的文件枚举`。
-
 <a id="exp-161"></a>
 
 ## WSL 内 cargo 无法下载 crates 时的证据替代（2026-11-19 实测 oceanbase/powercontext #2435）
@@ -517,136 +496,6 @@ Windows 上给 Python subprocess 相关新用例判红/判绿前，先分清「�
 `validated_at: 2026-11-19`、`validated_ref: oceanbase/powercontext #2435 head 26d6e928、job 135373602352`、
 `applies_to: 需要在 WSL 或本机执行 Rust 门禁的审查`、
 `recheck_when: WSL 的 cargo 代理配置变化、或 workspace 改用可离线构建的 vendor 目录`。
-
-<a id="exp-162"></a>
-
-## 带 code 的完整性异常被并进 SQL 降级分支（2026-11-19 实测 #2674）
-
-- 现象：`enumerate_aliased_related` 为 `alias-chain` / `stale-recall` 五种不一致各起了 code，调用方却写成
-  `except Exception: _require_alias_snapshot(...); aliases = ()`，`_require_alias_snapshot` 只对「连接失效 / savepoint 不存在」重抛。
-  ⇒ 数据一致性错误静默退化成「少召回」，且无 `log_safely`，与同一函数里直连通道的 `stale-recall → _conflict` 不对称。
-- 判据：在降级 helper 里逐个列出会重抛的类型，与上游 `raise` 的 code 集合求差；差集里的 code 一旦属于完整性/版本一致性，
-  就不是「可降级的 SQL 失败」，至少要有运营日志。
-- 处置：按「SQL 层失败 vs 带 code 的完整性异常」两类分开写 except，并要求一条「一致性错误不会被吞」的用例。
-
-`validated_at: 2026-11-19`、`validated_ref: oceanbase/powercontext #2674 head faccf373`、
-`applies_to: 审查带 fail-open 降级路径的检索/索引代码`、
-`recheck_when: 该降级 helper 的类型集合或日志约定变化`。
-
-<a id="exp-163"></a>
-
-## 同一处无关改动出现在多个 open PR：按同名文件的 hunk 逐字比对（2026-11-19 实测 #2710 / #2713）
-
-- 现象：两个不同作者、不同主题的 PR 都在 `src/powercontext/server/dashboard/content.py:281-286` 重排了同一段，
-  一个把判断放在 `try` 前（#2713），一个放进 `try` 内（#2710），语义都与原实现等价。
-- 判据：看到与 PR 主题无关的文件时，先在其他 open PR 的同名文件里搜同一段（`gh api .../contents/<path>?ref=<head>`），
-  形态不同即构成合并冲突面；同时用「三个分支取值逐一展开」证明它是否真的等价，避免把它写成行为缺陷。
-- 处置：按「无关改动 + 冲突面」报，建议移出或单独 PR；不要按「逻辑错误」定级。
-
-`validated_at: 2026-11-19`、`validated_ref: oceanbase/powercontext #2710 head c66f8be0 / #2713 head fa34dc35`、
-`applies_to: 改动面里出现与标题无关的模块文件时`、
-`recheck_when: 两个 PR 的该 hunk 被移出或合并完成`。
-
-<a id="exp-164"></a>
-
-## 同一修复被两个 open PR 重复实现：比 blob 而不是比 hunk（2026-11-20 实测 #2658 / #2710）
-
-- 现象：两条不同提交信息（#2658 `307cfe28 fix(statistics): retry SQLite usage setup within batch budget`、
-  #2710 `1dcd3e46 fix(stats): retry SQLite usage writes after setup expiry`）改的是同一处
-  `src/powercontext/builtin/persistence/database.py`（`TimeoutError → ModelUsageAttemptExpired`）。
-- 判据：`git rev-parse <ref>:<path>` 逐文件比对两棵 head 树的 blob；相同即"同一实现被复制"，与 hunk 形态无关
-  （上一条针对的是形态不同的无关改动，本条针对完全相同的内容）。
-- 追加证据：若两者都改同一份单值声明（`release/upgrade-support.json::schema_review.persistence_sha256`），
-  且为它写的 rationale 句子**措辞不同**，则后合入者必然在该字段文本冲突。措辞差异要用 `difflib` 按句切分比对，
-  不要只看 sha 是否相同——sha 相同反而更容易被误判为"不会冲突"。
-- 处置：报"重复实现 + 合并顺序"，建议后合入方 rebase 掉整个改动；不要按"逻辑错误"定级。
-
-`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2658 head b75c0666 / #2710 head 16ab67ae`、
-`applies_to: 改动面里出现与 PR 标题无关的持久层/统计文件时`、
-`recheck_when: 任一 PR 被合入或 rebase`。
-
-<a id="exp-165"></a>
-
-## `[tool.ty.src] exclude` 新增目录不等于类型门禁被绕过（2026-11-20 实测 #2658）
-
-- 现象：新插件 PR 在 `pyproject.toml` 的 `[tool.ty.src] exclude` 里加了 `plugins/knowledge-base`，
-  注释称"CI 会显式检查该目录"，表面上是把一个 2000+ 行的新包踢出强制类型检查。
-- 判据：先查 CI workflow 里是否真有 `ty check --no-force-exclude <该目录>`（`--no-force-exclude` 让显式传入的路径
-  跳过 `exclude`）。命中则排除项只是为了避免默认递归把插件当核心包处理，不构成门禁豁免。
-- 反例边界：若 CI 只有 `ty check --python-platform win32` 之类不带目录参数的调用，则该目录确实逃过门禁，按 P2 报。
-- 处置：结论写进报告或评论时必须同时给出 CI 的命令行原文，不能只引用 `pyproject.toml` 的 exclude 段。
-
-`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2658 head b75c0666（master.yml:1648）`、
-`applies_to: PR 新增子包并在 lint/type 配置里加 exclude 时`、
-`recheck_when: CI 的类型检查步骤或 ty 版本变化`。
-
-<a id="exp-166"></a>
-
-## 模块级 fixture "被删除" 多数是上移到 conftest（2026-11-20 实测 #2658）
-
-- 现象：Diff 里两个 e2e 文件各删掉十几行 `import shutil` / `_ROOT` / `def gateway_binary()`，看起来会让
-  仍以该名作参数的用例名报 `NameError` 或静默 skip。
-- 判据：同 PR 的 `tests/e2e/conftest.py` 若同时新增同名 `@pytest.fixture(scope="session")`，删除就是去重；
-  session 作用域还顺带省掉每个模块各 build 一次的开销。只看被删文件不足以判定。
-- 处置：先 `grep -rn "def <fixture>" tests/` 确认定义仍存在再决定是否报；确无定义才按 P1 报可运行性问题。
-
-`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2658 head b75c0666`、
-`applies_to: Diff 中出现 fixture / helper 删除行且同 PR 改了 conftest 时`、
-`recheck_when: conftest 的 fixture 作用域或命名变化`。
-
-<a id="exp-167"></a>
-
-## 格式化门禁只认「字节等值」：`json.loads` 通过不代表 hook 通过（2026-11-20 实测 #2728）
-
-- 现象：手工往 2000 行已格式化的大 JSON 数组里追加一个对象，`{` 落在第 0 列（其余项两空格缩进）。文件语法合法、
-  业务测试全过，但 `pretty-format-json --autofix` 会改写该行并让 hook 以 1 退出，进而让整条 `make check` 链红、
-  下游 job 全部 skipped。
-- 判据：不要用 `json.loads` / `json.tool` 判断；直接比对 `json.dumps(obj, indent=2, sort_keys=False, ensure_ascii=False) + "\n"`
-  与原字节。差 2 字节即说明只有一个缩进层级错。要拿"hook 真的会红"的证据，就在 `probes/` 建一个只含该 hook 的临时
-  git 仓库（`git init` + 原 config 段 + 原文件），跑 `prek run <hook> --all-files`，输出必为 `files were modified by this hook`。
-- 边界：命中后先确认 hook 的 `exclude` 是否覆盖该路径（本仓 exclude 只列 devcontainer、两个 evaluation 数据集与
-  gateway 的 republic 夹具），以及该路径是否真的在版本控制内。
-- 处置：定级按协议 §4——"使强制门禁失败"即 P1，但正文要写明修复是机械的（补两空格/跑一次 hook），别让作者误以为是设计问题。
-
-`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2728 head a79edde7`、
-`toolchain: prek + pre-commit-hooks v6.0.0（Windows 工作区 .venv 自带 prek.exe）`、
-`applies_to: PR 手工追加/重排 JSON、YAML 或生成物清单时`、
-`recheck_when: .pre-commit-config.yaml 的 hook 集合或 exclude 列表变化`。
-
-<a id="exp-168"></a>
-
-## 结构化日志的字段白名单会静默吞掉 `extra=`，`caplog` 断言是假绿（2026-11-20 实测 #2675）
-
-- 现象：新失败路径写 `log_safely(..., extra={"event": ..., "outcome": ..., "unit": ..., "error_type": ...})`，
-  作者还补了断言 `failures[0].error_type == "RuntimeError"`，看起来诊断完整。
-- 判据：查日志模块的 `_OPERATIONAL_FIELDS` 白名单（本仓 `server/logging.py`）；`_operational_payload()` 只按白名单取属性，
-  未登记的字段不会出现在 JSON/OTLP 输出里，但 `LogRecord` 上仍有该属性 ⇒ `caplog` 断言通过、实际输出没有。
-  验证方式：构造 `LogRecord` 直接调 `_operational_payload(record)`，看返回字典里有没有该键。
-- 处置：建议改用已登记且已文档化的词汇（`error_code`、有界 `error_category`），或补白名单 + 中英双语文档；
-  并要求测试断言格式化后的 payload 而不是 record 属性。定 P2（可观测性缺陷，不影响写入正确性）。
-
-`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2675 head e53da046`、
-`applies_to: 新增结构化事件或给既有事件补字段时`、
-`recheck_when: 日志白名单、formatter 或 observability 文档的字段表变化`。
-
-
-<a id="exp-169"></a>
-
-## 「CI 红」先分两级：preflight 级红与 tests 级红（2026-11-21 实测 oceanbase/powercontext #2546 / #2541 / #2630 / #2726）
-
-同一个红色 check 名可能来自完全不同的层，归因前先确定是哪一级，再谈是否本 PR 引起：
-
-1. **preflight 级**（`CI preflight` / `quality`）：读 job 日志第一条 `ERROR` / `##[error]` 行。本轮的两种形态是
-   license header 缺失（清单直接给出）与 `schema_release.py check --base-ref` 的"已冻结 revision 被判成新增"。
-   这一级红 ⇒ 后续 38 个 suite job 全部 `skipped` ⇒ 该 PR 的新增用例**零覆盖**，任何"CI 绿"的口径都不成立。
-2. **tests 级**：到用例粒度。本轮两例都是 timing/资源型（`retry_wait == 1` 的 0.78s 窗口、子进程 10s 超时、
-   e2e 的 `address already in use`），与本改动面无因果时记 `R15` 不可判定，不要写成缺陷。
-3. **级联识别**：`Upgrade release gate` 在 `UPGRADE_SELECTED=true` + `UPGRADE_RESULT=skipped` 时必红，属下游级联；
-   同一提交上它和其它红同时出现时，只在根因处开线程。
-
-判据入口：`gh api repos/<o>/<r>/actions/jobs/<job>/logs`（job id 从 `details_url` 取），先用
-`grep -n "FAILED\|##\[error\]\|don't have\|Schema release"` 定位层，再读上下文。
-
 
 <a id="exp-170"></a>
 
@@ -673,64 +522,6 @@ Windows 上给 Python subprocess 相关新用例判红/判绿前，先分清「�
 `validated_at: 2026-11-22`、`validated_ref: 本机 Clash Verge Rev + verge-mihomo v1.19.33（Windows 服务进程 3292）`、
 `applies_to: 本机执行 review 时 GitHub 不可达而国内站点正常`、
 `recheck_when: 代理客户端、TUN 配置、控制器管道名或订阅节点变化`。
-
-<a id="exp-171"></a>
-
-## PR diff 里的 hunk 可能早已在 master：判「本 PR 新增 / 与谁冲突」前先比 blob（2026-11-22 实测 oceanbase/powercontext #2727 / #2721）
-
-- 现象：`pulls/2727/files` 里 `server/dashboard/content.py` 有一段 12 行改动，看起来既是"与主题无关的重排"，又与在飞的
-  #2721（重写同一函数）冲突；`git merge-tree refs/pr/2721 refs/pr/2727` 确实报该文件与 `profile.html` 冲突。
-- 实测反证：`git ls-tree master -- <path>` 与 `git ls-tree refs/pr/2727 -- <path>` 的 blob **完全相同**
-  （`a9dce2b0…`），`git diff master refs/pr/2727 -- <path>` 为空 ⇒ 该改动已由 master 的另一个提交（`3720f29b`）合入，
-  PR 侧没有新增内容。原因是 merge-base（`b64ee80b`）早于那次合入，GitHub 的 Files changed 仍把它算进 PR 面。
-- 判据顺序：①`git rev-parse master:<path>` vs `git rev-parse refs/pr/<N>:<path>` 比 blob；②两者相同即不是本 PR 新增，
-  既不构成 Finding，也不能作为"与某 PR 冲突"的来源；③两个 PR 分支之间的 `merge-tree` **不是**合并结果——只要一侧内容
-  已在 master，分支间冲突在合并时并不存在（本轮 2721 与 master 的 `merge-tree` 干净，与 2727 分支才冲突）。
-- 反向适用：`git diff master refs/pr/<N>` 也不是"新增面"的干净视图（会把 master 后续他人的改动显示成 PR 的删除），
-  只用于单文件 blob/内容比对。
-
-`validated_at: 2026-11-22`、`validated_ref: #2727 head 5d25170b / master 1840db81 / content.py blob a9dce2b0`、
-`applies_to: oceanbase/powercontext 及同类"长期不 rebase 的 PR"`、
-`recheck_when: GitHub Files changed 基准改为 merge-base 之外的口径，或仓库改用 merge queue 强制 rebase`。
-
-
-<a id="exp-172"></a>
-
-## 「lineage 由累积改为链式」不必然加深证据遍历：先跑一次遍历再判破坏（2026-11-22 实测 oceanbase/powercontext #2752）
-
-- 背景：#2752 让 Topic Memory 的手动替换只链接上一条精确 Revision（原来把 `current.lineage.artifacts` 整体复制前进），
-  直觉结论是"链式会让证据解析多 N 层，超过 `EvidenceLimits.max_depth = 8` 就报错"，看起来是 P1。
-- 实测：同一探针（创建 topic + N 次 PUT 替换，再对 head 调 `EvidenceResolver.resolve`）在 base 与 head 上
-  **阈值相同**——N=7 通过、N=8 均抛 `EvidenceResolutionError: evidence_limit_exceeded`。原因是旧的"扁平"列表
-  每个元素本身也带自己的前序引用，遍历照样逐层递归；节点集合两版完全相同（16 个）。
-- 结论：判"改 lineage / 依赖图会不会破坏可达性"必须**实际跑一次限制内的遍历**，不能按"扁平 vs 链式"推断；
-  节点数相同、仅边数不同（旧版 O(n²) 边）才是最稳的观察量。
-- 探针形态：`TestClient` 建 scope + topic → 循环 PUT（带 `If-Match`）→ 关 client → `open_builtin_contexts`
-  对同一 sqlite 文件起 `EvidenceResolver(scope_id=…, sources=…, artifacts=…)`，用 `PYTHONPATH=<tree>/src` 切换实现。
-
-`validated_at: 2026-11-22`、`validated_ref: #2752 head 6e4c7f26 / base master 1840db81`、
-`applies_to: powercontext Topic Memory lineage 与 `builtin/evidence` 遍历`、
-`recheck_when: EvidenceLimits 的默认值变化、或 `_artifact_children` 改为不递归`。
-
-
-<a id="exp-173"></a>
-
-## 「可选环境变量」无守卫展开时命令会静默成功（不是报错）：`node "" npm ci` 实测 exit 0（2026-11-22 实测 oceanbase/powercontext #2777）
-
-- 现象：workflow 用 `node "$PC_CI_NODE_INSTALLER" npm ci …` 调一个"由 composite action 条件导出"的变量。变量为空时，
-  bash 展开成 `node "" npm ci --prefix …`（第一个参数是空串）。
-- 实测（Git Bash / Node v22.22.2 / `bash -e`）：退出码 **0**、stdout/stderr 均无输出、`set -e` 不中断、后续命令照常执行
-  ⇒ 这个安装步骤在 CI 里显示 **success 但什么也没装**，直到下游真正 `require`/执行该包时以"模块或可执行缺失"失败，
-  错误信息不再指向安装步骤。
-- 判据：①命令里出现"可能是空串"的变量且没有 `${VAR:-}` 判空 / `if [ -n ]` 守卫，就要按"静默 no-op"审；②修法优先让
-  导出方**无条件**导出（无镜像/无代理时常量直通即可），把守卫负担从每个调用点移走；③同一 PR 里若有一处写了守卫、
-  其他处没写，说明空值场景已被考虑但覆盖不全，这是最省力的取证入口。
-- 反向核对：若下游有 `test -n "$x" || exit 1` 兜底，影响只是"错误位置后移"，不要夸大成"CI 会绿着放过"。
-
-`validated_at: 2026-11-22`、`validated_ref: #2777 head 03763682 / gateway.yml:74 / master.yml:321,1133,1277,1338,1496,1524`、
-`toolchain: Node v22.22.2（空脚本参数行为）`、`applies_to: GitHub Actions 与任何 bash 包装脚本`、
-`recheck_when: Node 对空 script 参数的处理改变，或该仓库改为无条件导出安装器`。
-
 
 <a id="exp-174"></a>
 

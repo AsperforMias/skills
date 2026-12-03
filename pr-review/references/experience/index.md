@@ -3,13 +3,13 @@
 
 # 诊断经验索引
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：本文件为导入的历史调查材料，各条目按 `review.md` §12 判定是否已确认仍适用；未确认的条目只作线索。
 
 先用风险、错误、符号或条目标题检索，再读取目标条目与必要上下文。分组只是检索导航，不表示其他分类不适用；不要整库加载或将一次历史故障变为强制门禁。`EXP` 顺序仅标记本次导入，后续新增用新 ID，不重排既有 ID。
 
 **语料构成说明**：本库绝大多数条目的实测来自同一仓库（oceanbase/powercontext）及其审查流程，「跨项目经验」标签下的条目大多也源于该项目。把任何条目泛化到其他仓库前，先核对其 `validated_ref` / `applies_to` 是否覆盖目标场景；「本机」特有现象（代理、路径、凭据）不得当作通用规则引用。
 
-**定位方式**：索引行的链接指向 `<分类文件>#exp-<NNN>` 锚点；同一分类文件（如 `environment.md`）包含大量条目时，用锚点 id（如 `exp-160`）在文件内直接检索定位，不要从文件头逐段翻找。
+**定位方式**：索引行的链接指向 `<分类文件>#exp-<NNN>` 锚点；同一分类文件（如 `environment.md`）包含大量条目时，用锚点 id（如 `exp-161`）在文件内直接检索定位，不要从文件头逐段翻找。
 
 | 条目 | 关键词 / 标题 | 位置 |
 |---|---|---|
@@ -172,18 +172,18 @@
 | exp-157 | PR 的 base 不是默认分支时，整层可能零 CI：先看 workflow 的 `pull_request.branches` 过滤（2026-11-25 实测 oceanbase/powercontext #2653） | [CI、构建与依赖](ci-build.md#exp-157) |
 | exp-158 | `gh api -f body=@file` 发的是字面量 `@file`，回复与 PATCH 必须用 `--input` 或 `-F`（2026-11-25 实测 oceanbase/powercontext #2816） | [宿主、并发与生命周期](hosts-lifecycle.md#exp-158) |
 | exp-159 | 「merge-only」复审：只合 upstream 也要审，判据与手法（2026-11-25 实测 #2815 / #2810 / #2771） | [审查、契约与公共行为](review-contracts.md#exp-159) |
-| exp-160 | `git ls-files` 类门禁在 partial clone 上的取证做法：`git archive` + `git init && git add -A`（2026-11-18 实测 oceanbase/powercontext #2704 / #2703） | [平台、工具与环境](environment.md#exp-160) |
+| exp-160 | `git ls-files` 类门禁在 partial clone 上的取证做法：`git archive` + `git init && git add -A`（2026-11-18 实测 oceanbase/powercontext #2704 / #2703） | [CI、构建与依赖](ci-build.md#exp-160) |
 | exp-161 | WSL 内 cargo 无法下载 crates 时的证据替代（2026-11-19 实测 oceanbase/powercontext #2435） | [平台、工具与环境](environment.md#exp-161) |
-| exp-162 | 带 code 的完整性异常被并进 SQL 降级分支（2026-11-19 实测 #2674） | [平台、工具与环境](environment.md#exp-162) |
-| exp-163 | 同一处无关改动出现在多个 open PR：按同名文件的 hunk 逐字比对（2026-11-19 实测 #2710 / #2713） | [平台、工具与环境](environment.md#exp-163) |
-| exp-164 | 同一修复被两个 open PR 重复实现：比 blob 而不是比 hunk（2026-11-20 实测 #2658 / #2710） | [平台、工具与环境](environment.md#exp-164) |
-| exp-165 | `[tool.ty.src] exclude` 新增目录不等于类型门禁被绕过（2026-11-20 实测 #2658） | [平台、工具与环境](environment.md#exp-165) |
-| exp-166 | 模块级 fixture "被删除" 多数是上移到 conftest（2026-11-20 实测 #2658） | [平台、工具与环境](environment.md#exp-166) |
-| exp-167 | 格式化门禁只认「字节等值」：`json.loads` 通过不代表 hook 通过（2026-11-20 实测 #2728） | [平台、工具与环境](environment.md#exp-167) |
-| exp-168 | 结构化日志的字段白名单会静默吞掉 `extra=`，`caplog` 断言是假绿（2026-11-20 实测 #2675） | [平台、工具与环境](environment.md#exp-168) |
-| exp-169 | 「CI 红」先分两级：preflight 级红与 tests 级红（2026-11-21 实测 oceanbase/powercontext #2546 / #2541 / #2630 / #2726） | [平台、工具与环境](environment.md#exp-169) |
+| exp-162 | 带 code 的完整性异常被并进 SQL 降级分支（2026-11-19 实测 #2674） | [审查、契约与公共行为](review-contracts.md#exp-162) |
+| exp-163 | 同一处无关改动出现在多个 open PR：按同名文件的 hunk 逐字比对（2026-11-19 实测 #2710 / #2713） | [审查、契约与公共行为](review-contracts.md#exp-163) |
+| exp-164 | 同一修复被两个 open PR 重复实现：比 blob 而不是比 hunk（2026-11-20 实测 #2658 / #2710） | [审查、契约与公共行为](review-contracts.md#exp-164) |
+| exp-165 | `[tool.ty.src] exclude` 新增目录不等于类型门禁被绕过（2026-11-20 实测 #2658） | [CI、构建与依赖](ci-build.md#exp-165) |
+| exp-166 | 模块级 fixture "被删除" 多数是上移到 conftest（2026-11-20 实测 #2658） | [审查、契约与公共行为](review-contracts.md#exp-166) |
+| exp-167 | 格式化门禁只认「字节等值」：`json.loads` 通过不代表 hook 通过（2026-11-20 实测 #2728） | [CI、构建与依赖](ci-build.md#exp-167) |
+| exp-168 | 结构化日志的字段白名单会静默吞掉 `extra=`，`caplog` 断言是假绿（2026-11-20 实测 #2675） | [审查、契约与公共行为](review-contracts.md#exp-168) |
+| exp-169 | 「CI 红」先分两级：preflight 级红与 tests 级红（2026-11-21 实测 oceanbase/powercontext #2546 / #2541 / #2630 / #2726） | [CI、构建与依赖](ci-build.md#exp-169) |
 | exp-170 | GitHub 全站不可达但国内站点正常：先查本地 fake-IP 代理的选择器指向，再谈网络故障（2026-11-22 实测） | [平台、工具与环境](environment.md#exp-170) |
-| exp-171 | PR diff 里的 hunk 可能早已在 master：判「本 PR 新增 / 与谁冲突」前先比 blob（2026-11-22 实测 oceanbase/powercontext #2727 / #2721） | [平台、工具与环境](environment.md#exp-171) |
-| exp-172 | 「lineage 由累积改为链式」不必然加深证据遍历：先跑一次遍历再判破坏（2026-11-22 实测 oceanbase/powercontext #2752） | [平台、工具与环境](environment.md#exp-172) |
-| exp-173 | 「可选环境变量」无守卫展开时命令会静默成功（不是报错）：`node "" npm ci` 实测 exit 0（2026-11-22 实测 oceanbase/powercontext #2777） | [平台、工具与环境](environment.md#exp-173) |
+| exp-171 | PR diff 里的 hunk 可能早已在 master：判「本 PR 新增 / 与谁冲突」前先比 blob（2026-11-22 实测 oceanbase/powercontext #2727 / #2721） | [审查、契约与公共行为](review-contracts.md#exp-171) |
+| exp-172 | 「lineage 由累积改为链式」不必然加深证据遍历：先跑一次遍历再判破坏（2026-11-22 实测 oceanbase/powercontext #2752） | [审查、契约与公共行为](review-contracts.md#exp-172) |
+| exp-173 | 「可选环境变量」无守卫展开时命令会静默成功（不是报错）：`node "" npm ci` 实测 exit 0（2026-11-22 实测 oceanbase/powercontext #2777） | [CI、构建与依赖](ci-build.md#exp-173) |
 | exp-174 | `pulls/<N>/files` 端点持续 TLS 超时时用裸克隆对账，不必等端点恢复（2026-11-22 实测 oceanbase/powercontext #2728） | [平台、工具与环境](environment.md#exp-174) |

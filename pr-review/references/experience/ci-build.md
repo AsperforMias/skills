@@ -3,7 +3,7 @@
 
 # CI、构建与依赖
 
-> **适用性要求**：以下为导入的历史调查材料。导入不等于重新验证。命令、版本、CI、审批数和环境现象必须核对当前快照；缺失元数据只作线索。处理要求冲突时使用选定协议，特别是 R11/R12 的根因去重与 §8 的 Resolve 授权，不采用历史条目的相反操作。
+> **适用性要求**：本文件为导入的历史调查材料，各条目按 `review.md` §12 判定是否已确认仍适用；未确认的条目只作线索。
 
 <a id="exp-003"></a>
 
@@ -591,3 +591,93 @@ REST `GET /repos/<OWNER>/<REPO>/commits/{sha}/check-runs` 不带 `per_page` 时�
 
 `validated_at: 2026-11-25`、`validated_ref: #2653 head f21d79f2（base 3bbbf527 = #2602 head）`、
 `applies_to: 使用堆叠 PR 且 workflow 限定 branches 的仓库`、`recheck_when: master.yml 的 pull_request 触发条件变化，或仓库改用 merge queue`。
+
+<a id="exp-160"></a>
+
+## `git ls-files` 类门禁在 partial clone 上的取证做法：`git archive` + `git init && git add -A`（2026-11-18 实测 oceanbase/powercontext #2704 / #2703）
+
+- 现象：共享裸克隆是 `--filter=blob:none`。`git clone --shared <bare>` 之后再 checkout 会成片
+  `error: unable to read sha1 file of ...` / `invalid object ...`（promisor 元数据没有跟着 blob 一起过来），
+  但 `git archive` 会经 origin 惰性补齐 blob，因此 archive 出来的树是完整的。
+- 做法：`git --git-dir=<bare> -c core.autocrlf=false -c core.eol=lf archive refs/pr/<N> | tar -x -C <mirror>/source/head`
+  → 在 `<mirror>/source/head` 里 `git init -q . && git add -A`（`.gitignore` 自动生效）→ 需要 `git ls-files`
+  的门禁（`scripts/generate_integration_lifecycle.py --check`、`package_extras`、`uncommitted` 判据）即可直接跑。
+  这一步只在镜像内造索引，不碰主证据副本的 refs，符合 `R04`。
+- `git add -A` 打印的 `LF will be replaced by CRLF` 只是 `core.autocrlf=true` 的提示，工作树仍是 archive 的 LF，
+  `render()/read_text()` 对比因此不会假红。
+- `deploy/observability/*` 的 9 个符号链接在 Windows 上必然 `Operation not permitted`，archive 退出码可能是 2，
+  文件数仍完整；判完整性看 `find <mirror> -type f | wc -l` 与 `git add -A` 后的索引条数，不看 tar 退出码。
+
+`validated_at: 2026-11-18`、`validated_ref: oceanbase/powercontext #2704 head c05dfc72、#2703 head 578b1184`、
+`toolchain: Git Bash / git 2.x / Windows`、
+`applies_to: 需要 `git ls-files` 或工作树完整性的门禁脚本，在 partial clone 镜像里执行时`、
+`recheck_when: 裸克隆改为完整克隆、或门禁脚本改用非 Git 的文件枚举`。
+
+<a id="exp-165"></a>
+
+## `[tool.ty.src] exclude` 新增目录不等于类型门禁被绕过（2026-11-20 实测 #2658）
+
+- 现象：新插件 PR 在 `pyproject.toml` 的 `[tool.ty.src] exclude` 里加了 `plugins/knowledge-base`，
+  注释称"CI 会显式检查该目录"，表面上是把一个 2000+ 行的新包踢出强制类型检查。
+- 判据：先查 CI workflow 里是否真有 `ty check --no-force-exclude <该目录>`（`--no-force-exclude` 让显式传入的路径
+  跳过 `exclude`）。命中则排除项只是为了避免默认递归把插件当核心包处理，不构成门禁豁免。
+- 反例边界：若 CI 只有 `ty check --python-platform win32` 之类不带目录参数的调用，则该目录确实逃过门禁，按 P2 报。
+- 处置：结论写进报告或评论时必须同时给出 CI 的命令行原文，不能只引用 `pyproject.toml` 的 exclude 段。
+
+`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2658 head b75c0666（master.yml:1648）`、
+`applies_to: PR 新增子包并在 lint/type 配置里加 exclude 时`、
+`recheck_when: CI 的类型检查步骤或 ty 版本变化`。
+
+<a id="exp-167"></a>
+
+## 格式化门禁只认「字节等值」：`json.loads` 通过不代表 hook 通过（2026-11-20 实测 #2728）
+
+- 现象：手工往 2000 行已格式化的大 JSON 数组里追加一个对象，`{` 落在第 0 列（其余项两空格缩进）。文件语法合法、
+  业务测试全过，但 `pretty-format-json --autofix` 会改写该行并让 hook 以 1 退出，进而让整条 `make check` 链红、
+  下游 job 全部 skipped。
+- 判据：不要用 `json.loads` / `json.tool` 判断；直接比对 `json.dumps(obj, indent=2, sort_keys=False, ensure_ascii=False) + "\n"`
+  与原字节。差 2 字节即说明只有一个缩进层级错。要拿"hook 真的会红"的证据，就在 `probes/` 建一个只含该 hook 的临时
+  git 仓库（`git init` + 原 config 段 + 原文件），跑 `prek run <hook> --all-files`，输出必为 `files were modified by this hook`。
+- 边界：命中后先确认 hook 的 `exclude` 是否覆盖该路径（本仓 exclude 只列 devcontainer、两个 evaluation 数据集与
+  gateway 的 republic 夹具），以及该路径是否真的在版本控制内。
+- 处置：定级按协议 §4——"使强制门禁失败"即 P1，但正文要写明修复是机械的（补两空格/跑一次 hook），别让作者误以为是设计问题。
+
+`validated_at: 2026-11-20`、`validated_ref: oceanbase/powercontext #2728 head a79edde7`、
+`toolchain: prek + pre-commit-hooks v6.0.0（Windows 工作区 .venv 自带 prek.exe）`、
+`applies_to: PR 手工追加/重排 JSON、YAML 或生成物清单时`、
+`recheck_when: .pre-commit-config.yaml 的 hook 集合或 exclude 列表变化`。
+
+<a id="exp-169"></a>
+
+## 「CI 红」先分两级：preflight 级红与 tests 级红（2026-11-21 实测 oceanbase/powercontext #2546 / #2541 / #2630 / #2726）
+
+同一个红色 check 名可能来自完全不同的层，归因前先确定是哪一级，再谈是否本 PR 引起：
+
+1. **preflight 级**（`CI preflight` / `quality`）：读 job 日志第一条 `ERROR` / `##[error]` 行。本轮的两种形态是
+   license header 缺失（清单直接给出）与 `schema_release.py check --base-ref` 的"已冻结 revision 被判成新增"。
+   这一级红 ⇒ 后续 38 个 suite job 全部 `skipped` ⇒ 该 PR 的新增用例**零覆盖**，任何"CI 绿"的口径都不成立。
+2. **tests 级**：到用例粒度。本轮两例都是 timing/资源型（`retry_wait == 1` 的 0.78s 窗口、子进程 10s 超时、
+   e2e 的 `address already in use`），与本改动面无因果时记 `R15` 不可判定，不要写成缺陷。
+3. **级联识别**：`Upgrade release gate` 在 `UPGRADE_SELECTED=true` + `UPGRADE_RESULT=skipped` 时必红，属下游级联；
+   同一提交上它和其它红同时出现时，只在根因处开线程。
+
+判据入口：`gh api repos/<o>/<r>/actions/jobs/<job>/logs`（job id 从 `details_url` 取），先用
+`grep -n "FAILED\|##\[error\]\|don't have\|Schema release"` 定位层，再读上下文。
+
+<a id="exp-173"></a>
+
+## 「可选环境变量」无守卫展开时命令会静默成功（不是报错）：`node "" npm ci` 实测 exit 0（2026-11-22 实测 oceanbase/powercontext #2777）
+
+- 现象：workflow 用 `node "$PC_CI_NODE_INSTALLER" npm ci …` 调一个"由 composite action 条件导出"的变量。变量为空时，
+  bash 展开成 `node "" npm ci --prefix …`（第一个参数是空串）。
+- 实测（Git Bash / Node v22.22.2 / `bash -e`）：退出码 **0**、stdout/stderr 均无输出、`set -e` 不中断、后续命令照常执行
+  ⇒ 这个安装步骤在 CI 里显示 **success 但什么也没装**，直到下游真正 `require`/执行该包时以"模块或可执行缺失"失败，
+  错误信息不再指向安装步骤。
+- 判据：①命令里出现"可能是空串"的变量且没有 `${VAR:-}` 判空 / `if [ -n ]` 守卫，就要按"静默 no-op"审；②修法优先让
+  导出方**无条件**导出（无镜像/无代理时常量直通即可），把守卫负担从每个调用点移走；③同一 PR 里若有一处写了守卫、
+  其他处没写，说明空值场景已被考虑但覆盖不全，这是最省力的取证入口。
+- 反向核对：若下游有 `test -n "$x" || exit 1` 兜底，影响只是"错误位置后移"，不要夸大成"CI 会绿着放过"。
+
+`validated_at: 2026-11-22`、`validated_ref: #2777 head 03763682 / gateway.yml:74 / master.yml:321,1133,1277,1338,1496,1524`、
+`toolchain: Node v22.22.2（空脚本参数行为）`、`applies_to: GitHub Actions 与任何 bash 包装脚本`、
+`recheck_when: Node 对空 script 参数的处理改变，或该仓库改为无条件导出安装器`。

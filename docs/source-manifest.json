@@ -5,7 +5,7 @@
     {
       "material": "requirement and task-handoff workflows",
       "working_tree_sha256": "e8f4291a4bfd0a7a4c7add7c0f35821a9a42cf9ea30eb57a49b231b23e3b9fd1",
-      "adapted_from_input": false
+      "adapted_from_input": true
     },
     {
       "material": "Python-to-Rust migration workflows",
@@ -15,7 +15,7 @@
     {
       "material": "pull-request review workflows",
       "working_tree_sha256": "84be0c11190aef04da5996d32f7769d9717e30efec4ef06be982aa3d86e57d54",
-      "adapted_from_input": false
+      "adapted_from_input": true
     }
   ],
   "additional_imports": [
