@@ -4,18 +4,19 @@
 
 import argparse
 import hashlib
+import os
 import shutil
 import tempfile
 import zipfile
 from pathlib import Path
 
 try:
-    from scripts.validate import hidden_segment, skill_entrypoints, validate
+    from scripts.validate import hidden_segment, skill_entrypoints, tooling_artifact, validate
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":  # A missing dependency must keep its own name.
         raise
     # `python scripts/package.py` runs from the clone root without the `scripts` package.
-    from validate import hidden_segment, skill_entrypoints, validate
+    from validate import hidden_segment, skill_entrypoints, tooling_artifact, validate
 
 
 # Fixed archive metadata: the same tree must produce the same bytes on Linux and Windows,
@@ -45,6 +46,12 @@ def build_packages(root, output):
     errors = validate(root)
     if errors:
         raise ValueError("Invalid source packages:\n" + "\n".join(errors))
+    # The output directory may hold other files: the build writes only its own archives and
+    # SHA256SUMS there, and an output that contains the source tree is refused outright.
+    if root.is_relative_to(output):
+        raise ValueError("Output must not be the repository root or one of its parents")
+    if output.exists() and not output.is_dir():
+        raise ValueError(f"Output exists and is not a directory: {output}")
     # Check every package BEFORE writing anything: a failing later package must not leave
     # a partially written output directory behind (docs/validation.md promises that).
     packages = []
@@ -62,7 +69,10 @@ def build_packages(root, output):
             (
                 path
                 for path in package.rglob("*")
-                if path.is_file() and not hidden_segment(path.relative_to(root))
+                if path.is_file()
+                and not hidden_segment(path.relative_to(root))
+                # Interpreter caches written by running a skill script are not sources.
+                and not tooling_artifact(path.relative_to(root).as_posix())
             ),
             key=lambda path: path.relative_to(root).as_posix(),
         )
@@ -100,14 +110,25 @@ def build_packages(root, output):
         (Path(build_temp) / "SHA256SUMS").write_text(
             "\n".join(checksums) + "\n", encoding="utf-8", newline="\n"
         )
-        # Everything succeeded: swap the staged output in wholesale. A stale SHA256SUMS
-        # next to refreshed zips would make `shasum -c` report every entry as missing.
-        output.parent.mkdir(parents=True, exist_ok=True)
-        if output.is_dir() and not output.is_symlink():
-            shutil.rmtree(output)
-        elif output.exists() or output.is_symlink():
-            output.unlink()
-        shutil.move(str(build_temp), str(output))
+        # Everything succeeded: publish the archives, then the manifest that lists them.
+        # Each file is copied next to its target and renamed over it, so a reader sees
+        # either the old file or the new one; nothing else in the directory is touched.
+        output.mkdir(parents=True, exist_ok=True)
+        for staged in [*archives, Path(build_temp) / "SHA256SUMS"]:
+            target = output / staged.name
+            partial = output / f".{staged.name}.{os.urandom(8).hex()}.partial"
+            # O_EXCL never opens an existing entry, so no symlink or unrelated file is written
+            # through; 0o666 keeps the umask-derived mode a plain copy would get. O_BINARY
+            # stops the Windows C runtime from rewriting newlines in the archive bytes.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            descriptor = os.open(partial, flags, 0o666)
+            try:
+                with os.fdopen(descriptor, "wb") as out, open(staged, "rb") as source:
+                    shutil.copyfileobj(source, out)
+                os.replace(partial, target)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
     return [output / archive.name for archive in archives]
 
 

@@ -5,6 +5,7 @@ import builtins
 import hashlib
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -121,6 +122,79 @@ class DistributionTests(unittest.TestCase):
         checksum, name = (output / "SHA256SUMS").read_text(encoding="utf-8").strip().split()
         self.assertEqual(archives[0].name, name)
         self.assertEqual(hashlib.sha256(archives[0].read_bytes()).hexdigest(), checksum)
+
+    def test_output_directory_keeps_unrelated_files(self):
+        output = self.make_output("dist")
+        (output / "notes").mkdir(parents=True)
+        (output / "keep.txt").write_text("keep\n", encoding="utf-8")
+        (output / "notes/a.md").write_text("a\n", encoding="utf-8")
+        mode = output.stat().st_mode
+        (output / "SHA256SUMS").write_text("stale\n", encoding="utf-8")
+        archives = build_packages(self.root, output)
+        self.assertEqual("keep\n", (output / "keep.txt").read_text(encoding="utf-8"))
+        self.assertTrue((output / "notes/a.md").is_file())
+        self.assertEqual(mode, output.stat().st_mode)
+        self.assertIn(archives[0].name, (output / "SHA256SUMS").read_text(encoding="utf-8"))
+        self.assertEqual(
+            sorted(["SHA256SUMS", "example-skill.zip", "keep.txt", "notes"]),
+            sorted(path.name for path in output.iterdir()),
+        )
+
+    def test_publishing_never_writes_through_existing_entries(self):
+        output = self.make_output("dist")
+        output.mkdir()
+        victim = self.make_output("victim.txt")
+        victim.write_text("keep\n", encoding="utf-8")
+        planted = output / ".example-skill.zip.partial"
+        planted.write_text("unrelated\n", encoding="utf-8")
+        link = output / ".SHA256SUMS.partial"
+        try:
+            link.symlink_to(victim)
+        except (OSError, NotImplementedError):
+            link = None  # Windows without symlink privilege: the planted file still applies.
+        archives = build_packages(self.root, output)
+        self.assertEqual("unrelated\n", planted.read_text(encoding="utf-8"))
+        self.assertEqual("keep\n", victim.read_text(encoding="utf-8"))
+        if link is not None:
+            self.assertTrue(link.is_symlink())
+        self.assertTrue(zipfile.is_zipfile(archives[0]))
+        leftovers = [p.name for p in output.iterdir() if p.name.endswith(".partial")]
+        self.assertEqual(
+            sorted(leftovers),
+            sorted([".example-skill.zip.partial"] + ([".SHA256SUMS.partial"] if link else [])),
+        )
+
+    def test_repository_root_and_its_parents_are_refused_as_output(self):
+        # Each case runs on a copy nested in its own sandbox, so a regression that deletes
+        # the output can only reach the sandbox, never the shared temporary directory.
+        for level in (0, 1):
+            with self.subTest(level=level):
+                sandbox = self.make_output("sandbox")
+                repo = sandbox / "repo"
+                shutil.copytree(self.root, repo)
+                output = repo if level == 0 else sandbox
+                with self.assertRaises(ValueError):
+                    build_packages(repo, output)
+                self.assertTrue((repo / "example-skill/SKILL.md").is_file())
+                self.assertFalse(list(output.glob("*.zip")))
+
+    def test_output_path_that_is_a_file_is_refused(self):
+        output = self.make_output("dist")
+        output.write_text("not a directory\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            build_packages(self.root, output)
+        self.assertEqual("not a directory\n", output.read_text(encoding="utf-8"))
+
+    def test_bytecode_caches_stay_out_of_the_archive(self):
+        cache = self.skill / "references/__pycache__"
+        cache.mkdir()
+        (cache / "helper.cpython-313.pyc").write_bytes(b"\x00cache")
+        (self.skill / "references/stray.pyc").write_bytes(b"\x00cache")
+        archives = build_packages(self.root, self.make_output("dist"))
+        with zipfile.ZipFile(archives[0]) as archive:
+            self.assertFalse(
+                [name for name in archive.namelist() if "pycache" in name or name.endswith(".pyc")]
+            )
 
     def test_broken_reference_prevents_distribution(self):
         (self.skill / "references/example.md").unlink()
