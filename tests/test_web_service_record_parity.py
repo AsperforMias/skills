@@ -25,6 +25,7 @@ class _Response:
         ("content-disposition", "attachment; filename=new.txt"),
     ]
     text = "{}"
+    content = b"{}"
 
 
 class TestClient:
