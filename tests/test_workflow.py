@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Guard the Git whitespace check used by the push workflow."""
 
+import hashlib
 import shutil
 import subprocess
 import tempfile
@@ -199,8 +200,8 @@ class ReproducibilityJobTests(unittest.TestCase):
         # Fixed metadata only pays off if CI proves it: one job must collect the four legs'
         # SHA256SUMS and diff them, which needs `actions: read` to list the run's artifacts.
         workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-        self.assertEqual("read", workflow["permissions"]["actions"])
         job = workflow["jobs"]["identical"]
+        self.assertEqual({"actions": "read"}, job["permissions"])
         self.assertEqual("validate", job["needs"])
         steps = job["steps"]
         compare = next(s for s in steps if "SHA256SUMS" in s.get("run", ""))
@@ -210,6 +211,60 @@ class ReproducibilityJobTests(unittest.TestCase):
         self.assertEqual("skills-*", download["with"]["pattern"])
         # The exact command, not the word "diff": the error text "differs" would satisfy that.
         self.assertIn('diff -u "${legs[0]}/SHA256SUMS" "$leg/SHA256SUMS"', compare["run"])
+
+    def run_compare_step(self, legs):
+        """Execute the summary step's own script against fake downloaded artifacts."""
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        script = next(s for s in workflow["jobs"]["identical"]["steps"] if "run" in s)["run"]
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for name, (archive, sums) in legs.items():
+            leg = root / "artifacts" / name
+            leg.mkdir(parents=True)
+            (leg / "a.zip").write_bytes(archive)
+            (leg / "SHA256SUMS").write_text(sums, encoding="utf-8", newline="\n")
+        (root / "_step.sh").write_text(script, encoding="utf-8", newline="\n")
+        return subprocess.run([find_bash(), "_step.sh"], cwd=root, capture_output=True, text=True)
+
+    def test_summary_step_checks_archives_against_their_manifest(self):
+        # Four identical manifests are not enough: a leg whose archive no longer matches
+        # the manifest beside it must fail the job too.
+        if shutil.which("sha256sum") is None:
+            self.skipTest("sha256sum is not available")
+        good = b"archive"
+        sums = f"{hashlib.sha256(good).hexdigest()}  a.zip\n"
+        legs = {f"skills-{i}": (good, sums) for i in range(4)}
+        result = self.run_compare_step(legs)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+        legs["skills-3"] = (b"tampered", sums)
+        result = self.run_compare_step(legs)
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertIn("skills-3/ archives do not match its SHA256SUMS", result.stdout)
+
+
+class PermissionDefinitionTests(unittest.TestCase):
+    def test_jobs_receive_only_the_permissions_they_use(self):
+        # Nothing at the workflow level: a new job starts with no token scopes, and a
+        # compromised step in one job cannot use a scope only another job needed.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual({}, workflow["permissions"])
+        self.assertEqual({"contents": "read"}, workflow["jobs"]["validate"]["permissions"])
+        self.assertEqual({"actions": "read"}, workflow["jobs"]["identical"]["permissions"])
+        for name, job in workflow["jobs"].items():
+            with self.subTest(job=name):
+                self.assertIn("timeout-minutes", job)
+
+    def test_checkout_does_not_persist_the_token(self):
+        # The validate job installs packages and runs PR code after checkout; a token left
+        # in .git/config would be readable by every one of those steps.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        for name, job in workflow["jobs"].items():
+            for step in job["steps"]:
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    with self.subTest(job=name):
+                        self.assertIs(False, step["with"]["persist-credentials"])
 
 
 class PushStepDefinitionTests(unittest.TestCase):
