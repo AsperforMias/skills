@@ -14,7 +14,7 @@ import os
 import re
 from pathlib import Path
 
-from _config import cases_dir, crate_root, rs_root
+from _config import cases_dir, crate_root, recorded_dir, rs_root
 
 ROOT = rs_root()
 SRC = crate_root() / "src"
@@ -23,7 +23,7 @@ REPO = SRC / "repo"
 CASES = cases_dir()
 # 纯辅助模块（无路由），不参与接线检查。
 HELPER_MODULES = {m for m in os.environ.get("FSC_HELPER_MODULES", "").split() if m}
-RECORDINGS = ROOT / "output/parity/recordings"
+RECORDINGS = recorded_dir()
 
 
 def declared_modules(text: str) -> set[str]:

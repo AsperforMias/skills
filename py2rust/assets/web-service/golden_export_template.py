@@ -15,7 +15,7 @@ import os
 import sys
 from pathlib import Path
 
-from _config import parse_env_file
+from _config import parse_env_file, recorded_dir
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -32,7 +32,7 @@ sys.path.insert(0, str(PY_REF))
 
 GOLDEN = RS_ROOT / "crates/<crate>/tests/golden"
 CASES = RS_ROOT / "crates/<crate>/tests/parity/cases/<batch>"
-RECORDINGS = RS_ROOT / "output/parity/recordings"
+RECORDINGS = recorded_dir()
 
 # (name, path, expected_status, purpose)
 GOLDEN_DEFS: list[tuple[str, str, int, str]] = [

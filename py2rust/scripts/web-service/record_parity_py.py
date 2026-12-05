@@ -32,6 +32,7 @@ from _config import (  # py_ref 只在 testclient 解析
     parse_env_file,
     postgres_uri,
     py_ref,
+    recorded_dir,
     rs_root,
 )
 from datetime import datetime, timezone
@@ -40,7 +41,7 @@ from pathlib import Path
 
 ROOT = rs_root()
 PARITY_OUT = ROOT / "output/parity"
-RECORDINGS = PARITY_OUT / "recordings"
+RECORDINGS = recorded_dir()
 MANIFEST = RECORDINGS / "manifest.json"
 SUFFIX = ".py.txt"
 

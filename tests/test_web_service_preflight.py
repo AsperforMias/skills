@@ -30,15 +30,16 @@ class PreflightTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def run_preflight(self):
+    def run_preflight(self, **extra_env):
         env = {
             **os.environ,
             "FSC_RS_ROOT": str(self.root),
             "PYTHONUTF8": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        for name in ("FSC_CRATE", "FSC_CASES_DIR", "FSC_HELPER_MODULES"):
+        for name in ("FSC_CRATE", "FSC_CASES_DIR", "FSC_HELPER_MODULES", "FSC_RECORDED_DIR"):
             env.pop(name, None)
+        env.update(extra_env)
         result = subprocess.run(
             [sys.executable, str(SCRIPT)],
             capture_output=True,
@@ -161,6 +162,18 @@ class PreflightTest(unittest.TestCase):
         out = self.run_preflight()
         self.assertIn("parity case 2 个", out)
         self.assertIn("case 嵌套超过一层，双跑不会执行: group/deep/c.json", out)
+
+    def test_baseline_comparison_reads_fsc_recorded_dir(self):
+        self.write(
+            "router.rs", "pub fn router() -> Router {\n    Router::new().merge(user::router())\n}\n"
+        )
+        (self.cases / "a.json").write_text(json.dumps({"name": "a", "path": "/x"}), "utf-8")
+        recorded = Path(self.tmp.name) / "shared-baseline"
+        recorded.mkdir()
+        (recorded / "manifest.json").write_text(json.dumps({"files": {"old": "0"}}), "utf-8")
+        stale = "基线 case 集合与当前不一致"
+        self.assertNotIn(stale, self.run_preflight())
+        self.assertIn(stale, self.run_preflight(FSC_RECORDED_DIR=str(recorded)))
 
 
 if __name__ == "__main__":

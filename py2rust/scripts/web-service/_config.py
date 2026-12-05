@@ -3,7 +3,8 @@
 
 必需：FSC_RS_ROOT（Rust 项目根）
 按需：FSC_PY_REF（Python 项目根）、FSC_ENV_FILE（.env 路径）、
-      FSC_CRATE（crate 相对路径，默认 crates/app）
+      FSC_CRATE（crate 相对路径，默认 crates/app）、
+      FSC_RECORDED_DIR（冻结基线目录，默认 <FSC_RS_ROOT>/output/parity/recordings）
 """
 from __future__ import annotations
 
@@ -45,6 +46,11 @@ def crate_root() -> Path:
 def cases_dir() -> Path:
     v = os.environ.get("FSC_CASES_DIR", "").strip()
     return Path(v) if v else crate_root() / "tests/parity/cases"
+
+
+def recorded_dir() -> Path:
+    v = os.environ.get("FSC_RECORDED_DIR", "").strip()
+    return Path(v) if v else rs_root() / "output/parity/recordings"
 
 
 def load_cases() -> dict[str, dict]:

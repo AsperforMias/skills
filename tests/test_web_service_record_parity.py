@@ -73,15 +73,22 @@ def load_config_module():
 
 
 class RecordParityWithoutPythonSideTest(unittest.TestCase):
-    def run_script(self, root, *args):
+    def run_script(self, root, *args, extra_env=None):
         env = {
             **os.environ,
             "FSC_RS_ROOT": str(root),
             "PYTHONUTF8": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        for name in ("FSC_PY_REF", "FSC_ENV_FILE", "FSC_CRATE", "FSC_CASES_DIR"):
+        for name in (
+            "FSC_PY_REF",
+            "FSC_ENV_FILE",
+            "FSC_CRATE",
+            "FSC_CASES_DIR",
+            "FSC_RECORDED_DIR",
+        ):
             env.pop(name, None)
+        env.update(extra_env or {})
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args],
             capture_output=True,
@@ -117,6 +124,39 @@ class RecordParityWithoutPythonSideTest(unittest.TestCase):
             check = self.run_script(root, "check")
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
             self.assertIn("OK 基线有效", check.stdout)
+
+    def test_record_and_check_use_fsc_recorded_dir(self):
+        # parity.sh --replay copies the baseline from FSC_RECORDED_DIR, so `record` must
+        # write there and the `check` it runs first must read the same directory.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "rs"
+            recorded = Path(tmp) / "shared-baseline"
+            extra = {"FSC_RECORDED_DIR": str(recorded)}
+            cases = root / "crates" / "app" / "tests" / "parity" / "cases"
+            cases.mkdir(parents=True)
+            (cases / "c1.json").write_text(
+                json.dumps({"name": "c1", "path": "/x", "expected_status": 200}), "utf-8"
+            )
+            fingerprint = self.run_script(root, "fingerprint", extra_env=extra)
+            self.assertEqual(fingerprint.returncode, 0, fingerprint.stderr)
+
+            run = root / "output" / "parity" / "20260101-000000"
+            run.mkdir(parents=True)
+            (run / "run.json").write_text(fingerprint.stdout, encoding="utf-8")
+            (run / "c1.py.txt").write_text("HTTP/1.1 200 OK\n\n{}", encoding="utf-8")
+
+            record = self.run_script(root, "record", "--from-run", str(run), extra_env=extra)
+            self.assertEqual(record.returncode, 0, record.stdout + record.stderr)
+            self.assertTrue((recorded / "manifest.json").is_file())
+            self.assertTrue((recorded / "c1.py.txt").is_file())
+            self.assertFalse((root / "output" / "parity" / "recordings").exists())
+
+            check = self.run_script(root, "check", extra_env=extra)
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            self.assertIn("OK 基线有效", check.stdout)
+
+            unset = self.run_script(root, "check")
+            self.assertNotEqual(unset.returncode, 0, unset.stdout)
 
 
 class AsyncpgEngineUriTest(unittest.TestCase):
