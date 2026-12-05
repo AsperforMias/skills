@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "py2rust" / "scripts" / "web-service"
 SCRIPT = SCRIPTS / "record_parity_py.py"
@@ -158,6 +159,47 @@ class RecordParityWithoutPythonSideTest(unittest.TestCase):
             unset = self.run_script(root, "check")
             self.assertNotEqual(unset.returncode, 0, unset.stdout)
 
+    def test_record_skips_a_baseline_kept_under_output_parity(self):
+        # A baseline under output/parity/ holds every case response and is newer than the
+        # run it came from; picking it as the source fails because it has no run.json.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "rs"
+            parity = root / "output" / "parity"
+            extra = {"FSC_RECORDED_DIR": str(parity / "baseline")}
+            cases = root / "crates" / "app" / "tests" / "parity" / "cases"
+            cases.mkdir(parents=True)
+            (cases / "c1.json").write_text(
+                json.dumps({"name": "c1", "path": "/x", "expected_status": 200}), "utf-8"
+            )
+            fingerprint = self.run_script(root, "fingerprint", extra_env=extra)
+            self.assertEqual(fingerprint.returncode, 0, fingerprint.stderr)
+            run = parity / "20260101-000000"
+            run.mkdir(parents=True)
+            (run / "run.json").write_text(fingerprint.stdout, encoding="utf-8")
+            (run / "c1.py.txt").write_text("HTTP/1.1 200 OK\n\n{}", encoding="utf-8")
+            os.utime(run, (1_000_000_000, 1_000_000_000))
+
+            for _ in range(2):
+                record = self.run_script(root, "record", extra_env=extra)
+                self.assertEqual(record.returncode, 0, record.stdout + record.stderr)
+                self.assertIn(str(run), record.stdout)
+
+    def test_recorded_dir_keeps_the_value_parity_sh_uses(self):
+        # parity.sh reads ${FSC_RECORDED_DIR:-<default>}: empty means unset, and any other
+        # value is used as given, so `check` and the replay copy see the same directory.
+        config = load_config_module()
+        cases = {
+            "": Path("/rs/output/parity/recordings"),
+            "/data/base ": Path("/data/base "),
+            " rel": Path(" rel"),
+        }
+        for value, want in cases.items():
+            with (
+                self.subTest(value=value),
+                mock.patch.dict(os.environ, {"FSC_RS_ROOT": "/rs", "FSC_RECORDED_DIR": value}),
+            ):
+                self.assertEqual(config.recorded_dir(), want)
+
 
 class AsyncpgEngineUriTest(unittest.TestCase):
     def test_engine_url_keeps_the_asyncpg_dialect(self):
@@ -223,7 +265,7 @@ class TestclientTest(unittest.TestCase):
                 "PYTHONUTF8": "1",
                 "PYTHONDONTWRITEBYTECODE": "1",
             }
-            for name in ("FSC_CRATE", "FSC_CASES_DIR"):
+            for name in ("FSC_CRATE", "FSC_CASES_DIR", "FSC_RECORDED_DIR"):
                 env.pop(name, None)
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), "testclient"],

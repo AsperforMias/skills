@@ -49,7 +49,9 @@ def cases_dir() -> Path:
 
 
 def recorded_dir() -> Path:
-    v = os.environ.get("FSC_RECORDED_DIR", "").strip()
+    # 与 parity.sh 的 ${FSC_RECORDED_DIR:-...} 同口径：空串视为未设，其余原样使用（不 strip），
+    # 否则 check 与 --replay 的复制步骤可能读到两个不同目录。
+    v = os.environ.get("FSC_RECORDED_DIR", "")
     return Path(v) if v else rs_root() / "output/parity/recordings"
 
 
