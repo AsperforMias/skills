@@ -4,6 +4,8 @@
 # 不做：不打印任何凭据值；不自行发请求；不修改任何服务或数据。
 # 判定口径：A/B/C 差异分类，见 references/web-service/methodology.md §3。
 
+from __future__ import annotations
+
 import json
 import sys
 from pathlib import Path

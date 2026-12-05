@@ -8,6 +8,8 @@
 # 另查 parity case 完整性（重名 / 路径 / ignore_fields 前缀 / 与基线一致）。
 # 红线：纯静态只读，不编译、不连库、不发请求。
 # 命令：python scripts/preflight.py [--strict]   # --strict 时 WARN 返回非零
+from __future__ import annotations
+
 import argparse
 import json
 import os

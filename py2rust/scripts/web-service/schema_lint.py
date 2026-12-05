@@ -9,6 +9,8 @@
 #   python scripts/schema_lint.py refresh       # 连库刷新 output/schema_snapshot.json
 #   python scripts/schema_lint.py check        # 静态核对并输出报告（不连库）
 #   python scripts/schema_lint.py column <名>  # 查某列在哪些表、什么类型
+from __future__ import annotations
+
 import argparse
 import asyncio
 import json

@@ -8,6 +8,8 @@
 #          [--phase compile] [--note "cache=on inc=1"]
 #   python scripts/track_round.py report  [--last 20]
 #   python scripts/track_round.py analyze [--days 7]
+from __future__ import annotations
+
 import argparse
 import json
 import os
