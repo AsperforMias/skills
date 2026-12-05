@@ -556,6 +556,32 @@ class PackageValidationTests(unittest.TestCase):
         )
         self.assertEqual([], validate(self.root))
 
+    def test_package_must_be_announced_in_readme_cn_too(self):
+        # The Chinese README carries the same package table; a package added to README.md
+        # alone used to pass while README_CN.md never mentioned it.
+        another = self.root / "another-skill"
+        another.mkdir()
+        (another / "SKILL.md").write_text(
+            "---\nname: another-skill\ndescription: Use when testing another package.\n"
+            "license: Apache-2.0\n---\n\n# Another\n",
+            encoding="utf-8",
+        )
+        for name in ("LICENSE", "NOTICE"):
+            (another / name).write_bytes((self.skill / name).read_bytes())
+        both = "| [sample](sample-skill/SKILL.md) | [another](another-skill/SKILL.md) |\n"
+        (self.root / "README.md").write_text(both, encoding="utf-8")
+        readme_cn = self.root / "README_CN.md"
+        readme_cn.write_text("| [sample](sample-skill/SKILL.md) |\n", encoding="utf-8")
+        self.assertEqual(
+            ["another-skill: skill package is not announced in README_CN.md"],
+            validate(self.root),
+        )
+        readme_cn.write_text(both, encoding="utf-8")
+        self.assertEqual([], validate(self.root))
+        # Like README.md, a README_CN.md that links no package is not a package index.
+        readme_cn.write_text("# 仓库\n", encoding="utf-8")
+        self.assertEqual([], validate(self.root))
+
     def test_directory_link_without_an_entry_document_still_announces_the_package(self):
         # The README does mention this package. The missing landing document is the link
         # check's finding; repeating it as `not announced` would state something untrue.

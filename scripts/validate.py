@@ -530,16 +530,19 @@ def readme_announcement(root, entries):
     return announced or None
 
 
-def unannounced_packages(root, entries, scanned):
-    """Skill packages the root README does not link; None when that README announces none.
+def unannounced_packages(root, entries, scanned, name="README.md"):
+    """Skill packages a root README does not link; None when that README announces none.
 
     The README table is how a reader learns which packages exist, and nothing compared it
     against the tree: a fourth package would ship and be discovered by nobody. The reverse
     direction already fails as a missing link target, so this closes the other half. A
     README that links no package at all is left alone, which keeps the check usable on a
     tree whose README has nothing to do with skills.
+
+    `README_CN.md` carries the same table for Chinese readers and is checked the same way,
+    so a package added to one README only cannot ship unannounced in the other.
     """
-    readme, spelling = disk_entry(root, "README.md")
+    readme, spelling = disk_entry(root, name)
     if readme is None or spelling is not None or not readme.is_file():
         return None
     _, links, _ = scanned.get(readme, (None, (), None))
@@ -681,11 +684,12 @@ def validate(root):
                     raise ValueError("implicit invocation unexpectedly disabled")
             except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
                 errors.append(f"{ui.relative_to(root).as_posix()}: {exc}")
-    unannounced = unannounced_packages(root, entries, scanned)
-    if unannounced is not None:
-        errors.extend(
-            f"{name}: skill package is not announced in README.md" for name in unannounced
-        )
+    for readme_name in ("README.md", "README_CN.md"):
+        unannounced = unannounced_packages(root, entries, scanned, readme_name)
+        if unannounced is not None:
+            errors.extend(
+                f"{name}: skill package is not announced in {readme_name}" for name in unannounced
+            )
     for entry in entries:
         reached = reachable_files(entry, scanned)
         if reached is None:

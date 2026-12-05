@@ -85,7 +85,7 @@ git diff --cached --check                                     # 已暂存
 git diff --check                                              # 未暂存
 ```
 
-Windows 不激活环境时，后续 Python 命令改用 `.venv\Scripts\python.exe`。校验覆盖元数据、按磁盘拼写核对的分发文件与 UI 元数据、围栏、Markdown 链接、未引用文件、机器路径拒绝、显式规则/经验索引锚点以及 README 的包清单。打包命令为每个技能生成并独立复验 zip，同时写入 `SHA256SUMS`。它不执行技能流程、不验证远端 URL，也不证明 agent 行为。CI 在 Linux、Windows 及 Python 3.11、3.14 组合上运行相同门禁，上传已验证的包，并检查准确的 PR 或推送差异中的空白错误。改动只能通过 PR 进入 `main`，且该 PR 必须通过四个 `validate` 检查与汇总检查 `Archives are byte-identical across the matrix`；`main-protection` ruleset 禁止删除与强推；仓库管理员保留 bypass 角色，用于发布与事故处理。行为变化应复测[离线场景](docs/validation.md)。
+Windows 不激活环境时，后续 Python 命令改用 `.venv\Scripts\python.exe`。校验覆盖元数据、按磁盘拼写核对的分发文件与 UI 元数据、围栏、Markdown 链接、未引用文件、机器路径拒绝、显式规则/经验索引锚点以及 README 与 README_CN 的包清单。打包命令为每个技能生成并独立复验 zip，同时写入 `SHA256SUMS`。它不执行技能流程、不验证远端 URL，也不证明 agent 行为。CI 在 Linux、Windows 及 Python 3.11、3.14 组合上运行相同门禁，上传已验证的包，并检查准确的 PR 或推送差异中的空白错误。改动只能通过 PR 进入 `main`，且该 PR 必须通过四个 `validate` 检查与汇总检查 `Archives are byte-identical across the matrix`；`main-protection` ruleset 禁止删除与强推；仓库管理员保留 bypass 角色，用于发布与事故处理。行为变化应复测[离线场景](docs/validation.md)。
 
 ## 协作与许可证
 

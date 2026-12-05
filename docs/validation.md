@@ -77,6 +77,12 @@
 
 本地结果：`scripts/validate.py` 三个包 PASS；`unittest` 70 项，通过 69 项（大小写敏感才能构造的“两个拼写并存”用例在大小写不敏感盘上跳过；软链用例在无权限环境同样跳过；把 `TMPDIR` 指到大小写敏感卷时为 70 项全过）；`ruff check`、`ruff format --check` 与 `scripts.package` 通过。远端 CI 结果以推送后的 run 为准。
 
+## README_CN 包清单核对（2026-12-05）
+
+`README.md` 的包清单核对只读英文 README，`README_CN.md` 有同一张包表却不在核对内：只在英文 README 新增的包会在中文 README 里无人知晓地发布。现在两份 README 按同一判据各自核对，缺失时分别报 `skill package is not announced in README.md` / `README_CN.md`；某一份一个包都不链接时，对它关闭核对，与原判据一致。`PASS` 行的 `and README coverage` 仍只反映 `README.md` 的核对是否执行。
+
+本地结果：`scripts/validate.py` 三个包 PASS；`unittest` 161 项通过（1 项软链用例在无权限环境跳过）；`ruff check`、`ruff format --check` 与 `scripts.package` 通过。远端 CI 结果以推送后的 run 为准。
+
 ## 尚未覆盖
 
 未做 live 宿主安装与自动发现验收、真实双 Agent 全流程、真实 Issue 发布或 PR 行内写入、PowerContext 原生构建与性能验收。未宣称复验 10 个仓库的所有历史规则，未逐个验证远端 URL。Linux/Windows × Python 3.11/3.14 CI 配置已提供，但本次改动的远端 run 状态须在实际推送后核实；不能把本地检查或离线推演写成远端通过。
