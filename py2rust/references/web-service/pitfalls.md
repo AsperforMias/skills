@@ -32,7 +32,7 @@
 - **漏挂鉴权 extractor**：无 token 用例返回 500/200 而非 401 时，先查 handler 签名，再看业务逻辑。
 - **游客降级 vs 401**：`get_current_user_id` 类依赖对无效 token 可能降级游客；要专门的 Optional 上下文表达，不能复用强制鉴权。
 - **字段声明序**：DTO 字段顺序要与 Python 一致；「id 放末位」这类怪癖以 golden 为准。
-- **自定义 message**：个别接口不用通用成功文案，需在路由层手组响应，别用默认 `success()`。
+- **自定义 message**：个别接口不用通用成功文案时逐字保留原文案，别套默认 `success()`；沿用 `code-rules.md` R1/R3 时由 service 返回文案，路由层仍用 `ok_msg` / `ok_msg_data` 包装，不手拼信封。
 - **错误文案**：框架校验错误里的字段路径用真名；业务异常文案逐字复刻；注意 Python 侧潜伏 bug（例如异常类传参错误导致「404 分支实为 500」）——未获确认前按原样复刻。
 - **路径参数 400**：字段名形如 `path.id`、`query.document_id`，不是自定义名。
 - **NULL 的四副面孔**：缺键 / null / 空串 / 空数组，golden 里逐一对齐。
@@ -105,7 +105,7 @@
 | 全量回归失败集合每次都不同 | 连库 golden 对共享库整表快照，库被别的会话 / 录制改写 | 唯一前缀夹具 + 顺序无关谓词断言；查前缀残留；成片漂移先判因再动代码 |
 | 列表顺序和 golden 不一样但内容一样 | 无 `ORDER BY` 或排序键不唯一，堆内位置变化 | 集合比对 / `unordered_rows` 登记；不要给 SQL 乱加排序 |
 | 下载接口 200 但内容不对 | 双跑只比了 status 和响应头 | xlsx 逐格、zip 逐条、HTML 逐字节（见 `artifacts.md`） |
-| xlsx 浮点差 1 ulp | Python `pandas → openpyxl` 只保留 16 位有效数字 | Rust 按全精度写；比对用 `isclose(rel_tol=1e-15)` 并单独统计 ULP，不模仿缺陷 |
+| xlsx 浮点差 1 ulp | Python `pandas → openpyxl` 只保留 16 位有效数字 | 两侧是不同的值：默认精确比较判 FAIL；按 `artifacts.md` §1 第 4 条 Rust 按契约精度输出、保留 Python 参考值，偏离须用户批准并登记，不能靠 `--rel-tol` 放行（容差只吸收同一数值的二进制表示差） |
 | zip 能打开但少了文件 | 条目名构造规则（前缀 / 中文 / 后缀）没逐字符对齐 | 逐条比对条目名 + 内容，覆盖空包 / 单文件 / 中文名 |
 | 评分导出「列表」和「导出」行数不同 | 列表排除弃赛、导出不排除，被误合并成一份 SQL | 用布尔参数区分，分别冻结 golden |
 | `DISTINCT` 取到的姓名在不同运行不一样 | 无 `ORDER BY`，同队多行取值不定 | Rust 用确定性规则（如 `DISTINCT ON + ORDER BY id`），比对按真实集合校验 |
